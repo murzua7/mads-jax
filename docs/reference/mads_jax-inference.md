@@ -8,6 +8,12 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 
 | Name | Kind | Summary |
 |---|---|---|
+| [`batched_tr_lm_linear_step`](#batched_tr_lm_linear_step) | function | One active-set box-projected damped Gauss-Newton step `(u_cand, s_eff)` in pure JAX. |
+| [`BatchedTRLMConfig`](#batchedtrlmconfig) | dataclass | Hyperparameters for flat device-resident batched Trust-Region Levenberg-Marquardt. |
+| [`BatchedTRLMKernels`](#batchedtrlmkernels) | class | Flat compiled linear-algebra kernels for device-resident batched TR-LM. |
+| [`BatchedTRLMResult`](#batchedtrlmresult) | dataclass | Outcome of one completed task from `run_batched_tr_lm_pool`. |
+| [`BatchedTRLMTask`](#batchedtrlmtask) | dataclass | One optimization task queued into `run_batched_tr_lm_pool`. |
+| [`build_batched_tr_lm_kernels`](#build_batched_tr_lm_kernels) | function | Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM. |
 | [`CategoricalSearch`](#categoricalsearch) | dataclass | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](#centred_ranks) | function | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
 | [`cma_settings`](#cma_settings) | function |  |
@@ -21,12 +27,206 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`make_hybrid_step`](#make_hybrid_step) | function | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](#make_lm_hybrid_step) | function | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
 | [`OpenES`](#openes) | dataclass | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`run_batched_tr_lm_pool`](#run_batched_tr_lm_pool) | function | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
+| [`run_batched_vmap_audit`](#run_batched_vmap_audit) | function | Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel. |
 | [`surrogate_check`](#surrogate_check) | function | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
 | [`surrogate_curve`](#surrogate_curve) | function | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
 | [`utilities`](#utilities) | function | What each member contributes to the step: higher for lower loss, mean zero. |
 | [`zero_gradient_report`](#zero_gradient_report) | function | Gradient-set leaves whose gradient is exactly zero for every member, with the cause. |
 
 ## Reference
+
+### `batched_tr_lm_linear_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L183)
+
+```python
+batched_tr_lm_linear_step(
+    u: Array,
+    g: Array,
+    h_gn: Array,
+    mu: Array | float,
+    *,
+    box_limit: float = 3.0,
+    max_step: float = 0.45,
+    scale_diag: bool = True,
+    blend_iso: bool = False,
+) -> tuple[Array, Array]
+```
+
+One active-set box-projected damped Gauss-Newton step `(u_cand, s_eff)` in pure JAX.
+
+Excludes box-bound coordinates whose negative gradient points outside
+`[-box_limit, +box_limit]` using static-shape diagonal projection so the linear solve
+stays fixed-shape under `jax.jit` and `jax.vmap`. Propagates `jnp.nan` loudly on any
+non-finite or negative-damping input while keeping reverse-mode `jax.grad` finite at
+zero, interior, boundary, and discarded `jnp.where` branches.
+
+### `BatchedTRLMConfig`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L53)
+
+```python
+BatchedTRLMConfig(
+    max_steps: int = 50,
+    max_trials: int = 12,
+    max_step: float = 0.45,
+    tau_init: float = 0.001,
+    mu_floor: float = 1e-12,
+    mu_max: float = 1000000000000.0,
+    gtol: float = 1e-06,
+    xtol: float = 1e-09,
+    ftol: float = 1e-10,
+    ftol_grad_guard: float = 0.001,
+    eta_accept: float = 0.0001,
+    armijo_c1: float = 0.0001,
+    patience: int = 3,
+    box_limit: float = 3.0,
+    scale_diag: bool = True,
+    nu_backoff: float = 1.5,
+    use_cauchy_fallback: bool = True,
+    max_cauchy_backtracks: int = 8,
+    allow_float32: bool = False,
+)
+```
+
+Hyperparameters for flat device-resident batched Trust-Region Levenberg-Marquardt.
+
+**Use when:** fitting many independent nonlinear least-squares tasks (multi-start runs,
+cross-validation folds, or multi-unit panels) through one compiled batched residual and
+Jacobian interface without Python thread-pool scheduling overhead.
+
+| Field | Type | Default |
+|---|---|---|
+| `max_steps` | `int` | `50` |
+| `max_trials` | `int` | `12` |
+| `max_step` | `float` | `0.45` |
+| `tau_init` | `float` | `0.001` |
+| `mu_floor` | `float` | `1e-12` |
+| `mu_max` | `float` | `1000000000000.0` |
+| `gtol` | `float` | `1e-06` |
+| `xtol` | `float` | `1e-09` |
+| `ftol` | `float` | `1e-10` |
+| `ftol_grad_guard` | `float` | `0.001` |
+| `eta_accept` | `float` | `0.0001` |
+| `armijo_c1` | `float` | `0.0001` |
+| `patience` | `int` | `3` |
+| `box_limit` | `float` | `3.0` |
+| `scale_diag` | `bool` | `True` |
+| `nu_backoff` | `float` | `1.5` |
+| `use_cauchy_fallback` | `bool` | `True` |
+| `max_cauchy_backtracks` | `int` | `8` |
+| `allow_float32` | `bool` | `False` |
+
+### `BatchedTRLMKernels`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L148)
+
+```python
+BatchedTRLMKernels(
+    init_from_rj: ForwardRef('Callable[..., _SlotState]'),
+    prepare_step: ForwardRef('Callable[..., tuple[Array, Array, Array, Array, Array]]'),
+    propose_trial: ForwardRef('Callable[..., tuple[Array, Array, Array]]'),
+    update_trial: ForwardRef('Callable[..., tuple[Any, ...]]'),
+    cauchy_init: ForwardRef('Callable[..., tuple[Array, Array, Array]]'),
+    cauchy_propose: ForwardRef('Callable[..., tuple[Array, Array, Array]]'),
+    cauchy_update: ForwardRef('Callable[..., tuple[Any, ...]]'),
+    finalize_step: ForwardRef('Callable[..., _SlotState]'),
+    splice_slots: ForwardRef('Callable[..., _SlotState]'),
+)
+```
+
+Flat compiled linear-algebra kernels for device-resident batched TR-LM.
+
+### `BatchedTRLMResult`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L95)
+
+```python
+BatchedTRLMResult(
+    best_u: np.ndarray[Any, Any],
+    init_loss: float,
+    final_loss: float,
+    init_data_loss: float,
+    final_data_loss: float,
+    init_grad_inf_norm: float,
+    final_grad_inf_norm: float,
+    final_step_norm: float,
+    final_mu: float,
+    last_gain_ratio: float,
+    n_accepted: int,
+    n_rejected: int,
+    n_jac_evals: int,
+    n_res_evals: int,
+    converged: bool,
+    status: str,
+    wall_seconds: float,
+    final_jacobian: np.ndarray[Any, Any],
+    final_residuals: np.ndarray[Any, Any],
+)
+```
+
+Outcome of one completed task from `run_batched_tr_lm_pool`.
+
+| Field | Type | Default |
+|---|---|---|
+| `best_u` | `np.ndarray[Any, Any]` | *required* |
+| `init_loss` | `float` | *required* |
+| `final_loss` | `float` | *required* |
+| `init_data_loss` | `float` | *required* |
+| `final_data_loss` | `float` | *required* |
+| `init_grad_inf_norm` | `float` | *required* |
+| `final_grad_inf_norm` | `float` | *required* |
+| `final_step_norm` | `float` | *required* |
+| `final_mu` | `float` | *required* |
+| `last_gain_ratio` | `float` | *required* |
+| `n_accepted` | `int` | *required* |
+| `n_rejected` | `int` | *required* |
+| `n_jac_evals` | `int` | *required* |
+| `n_res_evals` | `int` | *required* |
+| `converged` | `bool` | *required* |
+| `status` | `str` | *required* |
+| `wall_seconds` | `float` | *required* |
+| `final_jacobian` | `np.ndarray[Any, Any]` | *required* |
+| `final_residuals` | `np.ndarray[Any, Any]` | *required* |
+
+### `BatchedTRLMTask`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L83)
+
+```python
+BatchedTRLMTask(
+    task_id: int,
+    data_idx: int,
+    u_init: np.ndarray[Any, Any],
+    prior_prec: np.ndarray[Any, Any] | float = 0.0,
+    prior_mean: np.ndarray[Any, Any] | None = None,
+    anchor_prec: np.ndarray[Any, Any] | None = None,
+)
+```
+
+One optimization task queued into `run_batched_tr_lm_pool`.
+
+| Field | Type | Default |
+|---|---|---|
+| `task_id` | `int` | *required* |
+| `data_idx` | `int` | *required* |
+| `u_init` | `np.ndarray[Any, Any]` | *required* |
+| `prior_prec` | `np.ndarray[Any, Any] | float` | `0.0` |
+| `prior_mean` | `np.ndarray[Any, Any] | None` | `None` |
+| `anchor_prec` | `np.ndarray[Any, Any] | None` | `None` |
+
+### `build_batched_tr_lm_kernels`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L276)
+
+```python
+build_batched_tr_lm_kernels(*, d_dim: int, cfg: BatchedTRLMConfig) -> BatchedTRLMKernels
+```
+
+Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM.
+
+Enforces float64 precision unless `cfg.allow_float32` is True.
 
 ### `CategoricalSearch`
 
@@ -498,6 +698,50 @@ mean(self, state: OpenESState) -> PyTree
 ```python
 tell(self, state: OpenESState, noise: Array, losses: Array) -> OpenESState
 ```
+
+### `run_batched_tr_lm_pool`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L671)
+
+```python
+run_batched_tr_lm_pool(
+    eval_res_batch: Callable[[Array, Array], Array],
+    eval_jac_batch: Callable[[Array, Array], Array],
+    tasks: Sequence[BatchedTRLMTask],
+    *,
+    pool_width: int,
+    d_dim: int,
+    cfg: BatchedTRLMConfig | None = None,
+    kernels: BatchedTRLMKernels | None = None,
+) -> tuple[dict[int, BatchedTRLMResult], dict[str, Any]]
+```
+
+Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill.
+
+`eval_res_batch(u_batch, data_idx_batch)` takes `(W, D)` and `(W,)` JAX arrays and
+returns `(W, M)` residuals; `eval_jac_batch` returns `(W, M, D)` Jacobians.
+Completed slots harvest in a single batched host transfer and immediately refill by
+piggybacking initial residual and Jacobian calls onto active steps.
+
+### `run_batched_vmap_audit`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1111)
+
+```python
+run_batched_vmap_audit(
+    audit_fn: Callable[[PyTree], PyTree],
+    items: Sequence[PyTree],
+    *,
+    chunk_size: int,
+    allow_float32: bool = False,
+) -> list[PyTree]
+```
+
+Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel.
+
+Pads the final chunk by repeating the last item so XLA compiles exactly one graph of width
+`chunk_size` regardless of `len(items)`, then trims the padded tail and returns one host
+PyTree per input item.
 
 ### `surrogate_check`
 

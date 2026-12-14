@@ -196,6 +196,12 @@ to the source.
 
 | Name | Summary |
 |---|---|
+| [`batched_tr_lm_linear_step`](mads_jax-inference.md#batched_tr_lm_linear_step) | One active-set box-projected damped Gauss-Newton step `(u_cand, s_eff)` in pure JAX. |
+| [`BatchedTRLMConfig`](mads_jax-inference.md#batchedtrlmconfig) | Hyperparameters for flat device-resident batched Trust-Region Levenberg-Marquardt. |
+| [`BatchedTRLMKernels`](mads_jax-inference.md#batchedtrlmkernels) | Flat compiled linear-algebra kernels for device-resident batched TR-LM. |
+| [`BatchedTRLMResult`](mads_jax-inference.md#batchedtrlmresult) | Outcome of one completed task from `run_batched_tr_lm_pool`. |
+| [`BatchedTRLMTask`](mads_jax-inference.md#batchedtrlmtask) | One optimization task queued into `run_batched_tr_lm_pool`. |
+| [`build_batched_tr_lm_kernels`](mads_jax-inference.md#build_batched_tr_lm_kernels) | Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM. |
 | [`CategoricalSearch`](mads_jax-inference.md#categoricalsearch) | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](mads_jax-inference.md#centred_ranks) | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
 | [`cma_settings`](mads_jax-inference.md#cma_settings) |  |
@@ -209,6 +215,8 @@ to the source.
 | [`make_hybrid_step`](mads_jax-inference.md#make_hybrid_step) | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](mads_jax-inference.md#make_lm_hybrid_step) | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
 | [`OpenES`](mads_jax-inference.md#openes) | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`run_batched_tr_lm_pool`](mads_jax-inference.md#run_batched_tr_lm_pool) | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
+| [`run_batched_vmap_audit`](mads_jax-inference.md#run_batched_vmap_audit) | Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel. |
 | [`surrogate_check`](mads_jax-inference.md#surrogate_check) | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
 | [`surrogate_curve`](mads_jax-inference.md#surrogate_curve) | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
 | [`utilities`](mads_jax-inference.md#utilities) | What each member contributes to the step: higher for lower loss, mean zero. |
