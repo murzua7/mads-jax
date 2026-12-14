@@ -7,6 +7,8 @@ name = "mads-jax"
 dynamic = ["version"]
 description = "Multi-agent differentiable simulators in JAX, built against a typed ontology whose entries carry their tier of certainty"
 readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 authors = [{ name = "Matias Urzúa" }]
 classifiers = [

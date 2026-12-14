@@ -7,6 +7,7 @@
   <img alt="Version 0.2.0-dev" src="https://img.shields.io/badge/version-0.2.0--dev-6250d6">
   <img alt="Python 3.12 and 3.13" src="https://img.shields.io/badge/python-3.12%20%7C%203.13-3776ab?logo=python&logoColor=white">
   <img alt="float64 throughout" src="https://img.shields.io/badge/precision-float64-a5b4fc">
+  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue"></a>
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-lightgrey">
 </p>
 
@@ -157,4 +158,4 @@ If you use mads-jax, please cite it with the metadata in [`CITATION.cff`](CITATI
 
 ## Licence
 
-All rights reserved until a public open-source licence is added.
+Apache License, Version 2.0. See [LICENSE](LICENSE).

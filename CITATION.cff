@@ -6,5 +6,7 @@ authors:
   - family-names: "Urzúa"
     given-names: "Matias"
     affiliation: "University of Oxford"
-version: "0.1.0"
-date-released: "2026-11-07"
+repository-code: "https://github.com/murzua7/mads-jax"
+license: Apache-2.0
+version: "0.2.0.dev0"
+date-released: "2026-12-14"
