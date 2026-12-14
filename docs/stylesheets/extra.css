@@ -1,0 +1,17 @@
+/* The logo's colours for the site's header and links. */
+:root,
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #232a5c;
+  --md-primary-fg-color--light: #4f46e5;
+  --md-primary-fg-color--dark: #0f1330;
+  --md-accent-fg-color: #6250d6;
+  --md-typeset-a-color: #4f46e5;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #1a1f45;
+  --md-primary-fg-color--light: #818cf8;
+  --md-primary-fg-color--dark: #0b0e24;
+  --md-accent-fg-color: #9085e9;
+  --md-typeset-a-color: #a5b4fc;
+}

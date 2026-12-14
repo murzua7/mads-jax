@@ -1,0 +1,77 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "mads-jax"
+dynamic = ["version"]
+description = "Multi-agent differentiable simulators in JAX, built against a typed ontology whose entries carry their tier of certainty"
+readme = "README.md"
+requires-python = ">=3.12"
+authors = [{ name = "Matias Urzúa" }]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+]
+# Core array, optimisation and ontology-serialisation dependencies (Python 3.12+, float64).
+dependencies = [
+    "jax>=0.12",
+    "numpy>=2.0",
+    "optax>=0.2.4",  # the gradient half of training, including hybrid training
+    "tomli-w>=1.0",  # writes the ontology file; tomllib in the standard library reads it
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "hypothesis>=6.100",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+docs = [
+    "matplotlib>=3.9",
+    "mkdocs-material>=9.5",
+]
+
+[tool.hatch.version]
+path = "mads_jax/_version.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["mads_jax"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Written by docs/scripts/gen_reference.py, which CI checks against the code instead.
+extend-exclude = ["docs/reference", "docs/standins.md", "docs/changelog.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+# The audit prints the paper's Table 2 symbols (filled circle, open circle, en dash) on purpose.
+"mads_jax/audit/table.py" = ["RUF001", "RUF002", "RUF003"]
+# The drawing scripts hold SVG and HTML templates, which read better unwrapped.
+"docs/scripts/*" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["mads_jax", ".github/scripts"]
+strict = true
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["optax", "optax.*"]  # optax ships no type information
+ignore_missing_imports = true
+
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+filterwarnings = ["error"]

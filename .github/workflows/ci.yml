@@ -1,0 +1,55 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      # Actions are pinned to the commit of a release at least two weeks old.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: uv sync --locked
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Layer check
+        run: uv run python .github/scripts/check_layers.py
+      - name: Names in the documentation exist in the code
+        run: uv run python .github/scripts/check_doc_names.py
+      - name: Reference pages match the code
+        run: uv run python docs/scripts/gen_reference.py --check
+      - name: Documentation site builds without warnings
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+        run: |
+          uv run --group docs mkdocs build --strict
+          uv run python docs/scripts/check_site_images.py
+      - name: Tests
+        run: uv run pytest
+      - name: Build the wheel and the source archive
+        run: uv build

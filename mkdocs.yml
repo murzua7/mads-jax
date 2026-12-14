@@ -1,0 +1,80 @@
+site_name: mads-jax
+site_description: Multi-agent differentiable simulators in JAX, built from a typed ontology.
+site_author: Matias Urzúa
+repo_url: https://github.com/murzua7/mads-jax
+repo_name: murzua7/mads-jax
+edit_uri: edit/main/docs/
+
+use_directory_urls: false  # pages as files, so raw-HTML image paths work
+copyright: Copyright © 2026 Matias Urzúa. All rights reserved.
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  font: false  # no request to a font service: the site works offline
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+
+extra_css:
+  - stylesheets/extra.css
+
+markdown_extensions:
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+
+nav:
+  - Home: index.md
+  - Getting started: getting-started.md
+  - Concepts: concepts.md
+  - User guide: guide.md
+  - Smooth stand-ins: standins.md
+  - Examples: examples.md
+  - Reference:
+      - reference/index.md
+      - Top level: reference/mads_jax.md
+      - Ontology: reference/mads_jax-ontology.md
+      - Ontology files: reference/mads_jax-ontology-io.md
+      - Layout: reference/mads_jax-core.md
+      - Ledger: reference/mads_jax-ledger.md
+      - Smooth stand-ins: reference/mads_jax-smooth.md
+      - Relations: reference/mads_jax-relations.md
+      - Model: reference/mads_jax-model.md
+      - Simulation: reference/mads_jax-simulate.md
+      - Training: reference/mads_jax-inference.md
+      - Audit: reference/mads_jax-audit.md
+      - Verifier: reference/mads_jax-verifier.md
+      - Compiler: reference/mads_jax-compiler.md
+  - Project:
+      - Changelog: changelog.md

@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use mads-jax, please cite it as below."
+title: "mads-jax: multi-agent differentiable simulators in JAX"
+type: software
+authors:
+  - family-names: "Urzúa"
+    given-names: "Matias"
+    affiliation: "University of Oxford"
+version: "0.1.0"
+date-released: "2026-11-07"

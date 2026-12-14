@@ -1,0 +1,574 @@
+# Training: `mads_jax.inference`
+
+Gradient, gradient-free and hybrid training.
+
+Training: gradient-free search strategies, and hybrid gradient plus gradient-free steps.
+
+## Contents
+
+| Name | Kind | Summary |
+|---|---|---|
+| [`CategoricalSearch`](#categoricalsearch) | dataclass | A categorical distribution over each choice, trained by the score-function estimate. |
+| [`centred_ranks`](#centred_ranks) | function | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
+| [`cma_settings`](#cma_settings) | function |  |
+| [`CMAES`](#cmaes) | dataclass | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
+| [`Eggroll`](#eggroll) | dataclass | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
+| [`HybridState`](#hybridstate) | dataclass | HybridState(grad_params: 'PyTree', opt_state: 'PyTree', search_state: 'Any'). |
+| [`init_hybrid`](#init_hybrid) | function | The starting state: the optimiser's state for the gradient set, the strategy's for the searched set. |
+| [`IntegerSearch`](#integersearch) | dataclass | Evolution strategies on a continuous mean, with every member evaluated at an integer. |
+| [`lm_refit`](#lm_refit) | function | Levenberg-Marquardt on the gradient set with the searched set fixed at `searched`. |
+| [`LMState`](#lmstate) | dataclass | LMState(grad_params: 'PyTree', mu: 'Array', search_state: 'Any'). |
+| [`make_hybrid_step`](#make_hybrid_step) | function | A compiled step that trains the gradient set and the searched set together. |
+| [`make_lm_hybrid_step`](#make_lm_hybrid_step) | function | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
+| [`OpenES`](#openes) | dataclass | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`surrogate_check`](#surrogate_check) | function | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
+| [`surrogate_curve`](#surrogate_curve) | function | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
+| [`utilities`](#utilities) | function | What each member contributes to the step: higher for lower loss, mean zero. |
+| [`zero_gradient_report`](#zero_gradient_report) | function | Gradient-set leaves whose gradient is exactly zero for every member, with the cause. |
+
+## Reference
+
+### `CategoricalSearch`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L233)
+
+```python
+CategoricalSearch(
+    options: tuple[tuple[str, int], ...],
+    learning_rate: float,
+    population: int,
+    shaping: bool = True,
+)
+```
+
+A categorical distribution over each choice, trained by the score-function estimate.
+
+**Use when:** a parameter is one of a few named options, such as which of a
+mechanism's alternative closures is active (rule O5 of the tiering document:
+contending closures are adjudicated by training), or which of several
+expectation schemes agents use.
+**Why:** each member draws one option per choice, and the logits move towards the
+options of members with low loss: the step for a choice is the average over
+members of (one-hot of its draw minus the current probabilities) times its
+utility. Options are never smoothed into each other, so every evaluated model
+is a real configuration. `options` maps each choice to its number of options.
+
+| Field | Type | Default |
+|---|---|---|
+| `options` | `tuple[tuple[str, int], ...]` | *required* |
+| `learning_rate` | `float` | *required* |
+| `population` | `int` | *required* |
+| `shaping` | `bool` | `True` |
+
+#### `CategoricalSearch.ask`
+
+```python
+ask(
+    self,
+    state: CategoricalState,
+    key: Array,
+) -> tuple[dict[str, Array], dict[str, Array]]
+```
+
+#### `CategoricalSearch.init`
+
+```python
+init(self, params: PyTree | None = None) -> CategoricalState
+```
+
+#### `CategoricalSearch.mean`
+
+```python
+mean(self, state: CategoricalState) -> dict[str, Array]
+```
+
+The most probable option of each choice.
+
+#### `CategoricalSearch.probabilities`
+
+```python
+probabilities(self, state: CategoricalState) -> dict[str, Array]
+```
+
+#### `CategoricalSearch.tell`
+
+```python
+tell(
+    self,
+    state: CategoricalState,
+    noise: dict[str, Array],
+    losses: Array,
+) -> CategoricalState
+```
+
+### `centred_ranks`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L42)
+
+```python
+centred_ranks(losses: Array) -> Array
+```
+
+Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5.
+
+### `cma_settings`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/cma.py#L56)
+
+```python
+cma_settings(n: int) -> CMASettings
+```
+
+### `CMAES`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/cma.py#L125)
+
+```python
+CMAES(sigma0: float, seed: int, host: bool = True)
+```
+
+CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module).
+
+| Field | Type | Default |
+|---|---|---|
+| `sigma0` | `float` | *required* |
+| `seed` | `int` | *required* |
+| `host` | `bool` | `True` |
+
+#### `CMAES.ask`
+
+```python
+ask(self, state: CMAState, key: Any = None) -> tuple[PyTree, np.ndarray]
+```
+
+#### `CMAES.init`
+
+```python
+init(self, params: PyTree) -> CMAState
+```
+
+#### `CMAES.mean`
+
+```python
+mean(self, state: CMAState) -> PyTree
+```
+
+#### `CMAES.settings`
+
+```python
+settings(self, state: CMAState) -> CMASettings
+```
+
+#### `CMAES.tell`
+
+```python
+tell(self, state: CMAState, steps: np.ndarray, losses: Any) -> CMAState
+```
+
+### `Eggroll`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L145)
+
+```python
+Eggroll(
+    sigma: float,
+    learning_rate: float,
+    population: int,
+    rank: int = 1,
+    shaping: bool = True,
+    antithetic: bool = True,
+)
+```
+
+Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. 2026,
+arXiv 2511.16652, Algorithm 1 and equation 6).
+
+**Use when:** the searched parameters include large matrices, such as the weights of
+a neural module inside a behavioural closure, or a model that runs in integer
+arithmetic and so has no gradient at all.
+**Why:** each member perturbs a matrix M of shape (m, n) by E = A B^T / sqrt(r), with
+A of shape (m, r) and B of shape (n, r) drawn independently, so the noise per
+member costs r (m + n) numbers instead of m n. The update averages the members'
+E weighted by their utilities, a matrix of rank up to N r. Leaves that are not
+matrices get full Gaussian noise, as in `OpenES`.
+
+Equation 6 evaluates each member at W = M + sigma E_i and ascends the fitness f:
+M <- M + (alpha / N) sum_i E_i f(M + sigma E_i), with 1 / sigma absorbed into
+alpha. Here the fitness is minus the loss. The entries of A and B need only be
+independent, zero-mean, symmetric, with unit variance and finite fourth moments
+(the paper's Assumption 1), and Gaussian is the choice made here. The paper
+approximates the score of the low-rank distribution by minus E (its equation
+5), which is exact only as r grows, so at finite r the update is not an
+unbiased gradient of the evolution-strategies objective for that distribution.
+
+Two departures from equation 6, both from Salimans et al. (2017): antithetic
+pairs (E and -E) and rank shaping are on by default, and the step is divided by
+`sigma`, so equation 6's step size alpha equals `learning_rate / sigma`. The
+generic version here builds each member's matrix M + sigma E. The paper's speed
+comes from applying x A B^T separately inside the forward pass, which needs the
+model's matrix products written for it.
+
+| Field | Type | Default |
+|---|---|---|
+| `sigma` | `float` | *required* |
+| `learning_rate` | `float` | *required* |
+| `population` | `int` | *required* |
+| `rank` | `int` | `1` |
+| `shaping` | `bool` | `True` |
+| `antithetic` | `bool` | `True` |
+
+#### `Eggroll.ask`
+
+```python
+ask(self, state: EggrollState, key: Array) -> tuple[PyTree, PyTree]
+```
+
+#### `Eggroll.gradient`
+
+```python
+gradient(self, state: EggrollState, noise: PyTree, losses: Array) -> PyTree
+```
+
+The estimated gradient of the smoothed loss, for any Optax optimiser.
+
+#### `Eggroll.init`
+
+```python
+init(self, params: PyTree) -> EggrollState
+```
+
+#### `Eggroll.mean`
+
+```python
+mean(self, state: EggrollState) -> PyTree
+```
+
+#### `Eggroll.tell`
+
+```python
+tell(self, state: EggrollState, noise: PyTree, losses: Array) -> EggrollState
+```
+
+### `HybridState`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L69)
+
+```python
+HybridState(grad_params: PyTree, opt_state: PyTree, search_state: Any)
+```
+
+HybridState(grad_params: 'PyTree', opt_state: 'PyTree', search_state: 'Any')
+
+| Field | Type | Default |
+|---|---|---|
+| `grad_params` | `PyTree` | *required* |
+| `opt_state` | `PyTree` | *required* |
+| `search_state` | `Any` | *required* |
+
+### `init_hybrid`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L81)
+
+```python
+init_hybrid(
+    strategy: Any,
+    optimizer: optax.GradientTransformation,
+    grad_params: PyTree,
+    searched: PyTree,
+) -> HybridState
+```
+
+The starting state: the optimiser's state for the gradient set, the strategy's for the
+searched set.
+
+### `IntegerSearch`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L295)
+
+```python
+IntegerSearch(
+    bounds: tuple[tuple[str, int, int], ...],
+    sigma: float,
+    learning_rate: float,
+    population: int,
+    shaping: bool = True,
+)
+```
+
+Evolution strategies on a continuous mean, with every member evaluated at an integer.
+
+**Use when:** a parameter is an integer over a range too wide to list as options,
+such as a lag length, a number of loan slots or a minimum firm size.
+**Why:** a Gaussian mean moves by evolution strategies, while each member is rounded
+and clipped to `[lo, hi]` before it is evaluated, so the model only ever runs
+with valid integers. The step uses the unrounded noise, which keeps the
+estimate of the smoothed gradient. `bounds` maps each parameter to (lo, hi).
+
+| Field | Type | Default |
+|---|---|---|
+| `bounds` | `tuple[tuple[str, int, int], ...]` | *required* |
+| `sigma` | `float` | *required* |
+| `learning_rate` | `float` | *required* |
+| `population` | `int` | *required* |
+| `shaping` | `bool` | `True` |
+
+#### `IntegerSearch.ask`
+
+```python
+ask(self, state: IntegerState, key: Array) -> tuple[dict[str, Array], dict[str, Array]]
+```
+
+#### `IntegerSearch.init`
+
+```python
+init(self, params: dict[str, Array]) -> IntegerState
+```
+
+#### `IntegerSearch.mean`
+
+```python
+mean(self, state: IntegerState) -> dict[str, Array]
+```
+
+#### `IntegerSearch.tell`
+
+```python
+tell(self, state: IntegerState, noise: dict[str, Array], losses: Array) -> IntegerState
+```
+
+### `lm_refit`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L240)
+
+```python
+lm_refit(
+    residual_fn: Callable[[PyTree, PyTree], Array],
+    grad_params: PyTree,
+    searched: PyTree,
+    iterations: int = 30,
+    mu: float = 1.0,
+    mu_min: float = 1e-08,
+    step_cap: float | None = None,
+    mu_max: float = 1000000000000.0,
+) -> PyTree
+```
+
+Levenberg-Marquardt on the gradient set with the searched set fixed at `searched`.
+
+Use after hybrid training: the hybrid gradient fits the loss averaged over the search
+distribution, so the gradient set is refitted at the chosen configuration. Same step,
+damping and acceptance rule as `make_lm_hybrid_step`.
+
+### `LMState`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L168)
+
+```python
+LMState(grad_params: PyTree, mu: Array, search_state: Any)
+```
+
+LMState(grad_params: 'PyTree', mu: 'Array', search_state: 'Any')
+
+| Field | Type | Default |
+|---|---|---|
+| `grad_params` | `PyTree` | *required* |
+| `mu` | `Array` | *required* |
+| `search_state` | `Any` | *required* |
+
+### `make_hybrid_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L92)
+
+```python
+make_hybrid_step(
+    loss_fn: LossFn,
+    strategy: Any,
+    optimizer: optax.GradientTransformation,
+) -> Callable[[HybridState, Array], tuple[HybridState, dict[str, Array]]]
+```
+
+A compiled step that trains the gradient set and the searched set together.
+
+With an `OpenES` strategy whose `guide_weight` is positive, the step also
+differentiates the loss with respect to the searched set at its current mean,
+and uses that surrogate gradient as the search's guide.
+
+### `make_lm_hybrid_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L187)
+
+```python
+make_lm_hybrid_step(
+    residual_fn: Callable[[PyTree, PyTree], Array],
+    strategy: Any,
+    mu_min: float = 1e-08,
+    step_cap: float | None = None,
+    mu_max: float = 1000000000000.0,
+) -> Callable[[LMState, Array], tuple[LMState, dict[str, Array]]]
+```
+
+A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer.
+
+`residual_fn(gradient set, searched set)` returns a residual vector, and the loss is
+its squared norm. Over the N members, the step sums each member's J_i^T J_i and
+J_i^T r_i, which is Gauss-Newton for the expected squared residual with members
+treated as extra data, not the Jacobian of the mean residual.
+It solves (A + mu diag(A + 1e-12)) d = -b, caps the step at `step_cap` in the largest
+coordinate if given, and accepts it only if the members' mean loss falls, in which
+case mu falls by 3 (to `mu_min`) and otherwise rises by 4 (to `mu_max`), as DABS's
+trainer does. The strategy is told the losses at the gradient set the members were
+evaluated with.
+Strategies that run on the host are not supported here.
+
+### `OpenES`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L71)
+
+```python
+OpenES(
+    sigma: float,
+    learning_rate: float,
+    population: int,
+    shaping: bool = True,
+    guide_weight: float = 0.0,
+)
+```
+
+Gaussian evolution strategies with antithetic pairs (Salimans et al. 2017).
+
+**Use when:** continuous parameters must be trained without their gradient, because
+the model is not differentiable in them, or their gradient is noise, or the
+modeller will not risk it.
+**Why:** it estimates the gradient of the loss smoothed by Gaussian noise of scale
+`sigma` from forward evaluations alone, so it works through exact discrete
+operations. Antithetic pairs cancel the noise's first-order error.
+
+`guide_weight` in [0, 1) mixes in noise along a guide direction, usually a
+surrogate gradient from the smoothed model, as in guided evolution strategies
+(Maheswaranathan et al. 2019). The covariance becomes
+(1 - w) I + w d u u^T with u the unit guide and d the dimension, which keeps the
+total variance of isotropic noise. The step then estimates the covariance times
+the smoothed gradient, a descent direction tilted towards the guide.
+
+| Field | Type | Default |
+|---|---|---|
+| `sigma` | `float` | *required* |
+| `learning_rate` | `float` | *required* |
+| `population` | `int` | *required* |
+| `shaping` | `bool` | `True` |
+| `guide_weight` | `float` | `0.0` |
+
+#### `OpenES.ask`
+
+```python
+ask(
+    self,
+    state: OpenESState,
+    key: Array,
+    guide: PyTree | None = None,
+) -> tuple[PyTree, Array]
+```
+
+#### `OpenES.gradient`
+
+```python
+gradient(self, state: OpenESState, noise: Array, losses: Array) -> PyTree
+```
+
+The estimated gradient of the smoothed loss, as a pytree like the parameters.
+
+Feed it to any Optax optimiser in place of `tell`, for instance Adam, as
+Salimans et al. (2017) did. With shaping on, it estimates the gradient of a
+rank-transformed loss, which points the same way but has no fixed scale.
+
+#### `OpenES.init`
+
+```python
+init(self, params: PyTree) -> OpenESState
+```
+
+#### `OpenES.mean`
+
+```python
+mean(self, state: OpenESState) -> PyTree
+```
+
+#### `OpenES.tell`
+
+```python
+tell(self, state: OpenESState, noise: Array, losses: Array) -> OpenESState
+```
+
+### `surrogate_check`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L331)
+
+```python
+surrogate_check(
+    loss_fn: Callable[[PyTree], Array],
+    params: PyTree,
+    key: Array,
+    sigma: float,
+    pairs: int,
+) -> dict[str, Array]
+```
+
+Agreement between the smoothed model's gradient and an estimate of the exact model's.
+
+`loss_fn` takes the parameters being checked and uses the package's smooth
+stand-ins. The smooth gradient is back-propagated in smooth mode. The exact
+estimate averages (L(p + sigma e) - L(p - sigma e)) e / (2 sigma) over
+`pairs` antithetic Gaussian directions, with every L evaluated in exact mode,
+so it estimates the gradient of the exact loss smoothed at scale `sigma`.
+
+Returns, for each leaf path and for `"all"`: the cosine between the two
+gradients and the ratio of their norms (exact estimate over smooth gradient).
+
+### `surrogate_curve`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L380)
+
+```python
+surrogate_curve(
+    loss_fn: Callable[[PyTree], Array],
+    params: PyTree,
+    key: Array,
+    sigmas: tuple[float, ...],
+    pairs: int,
+) -> list[tuple[float, float, float]]
+```
+
+`surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each.
+
+The same key, so the same directions, serves every `sigma`, and `loss_fn`
+must be deterministic in the parameters (fix its simulation key), so every
+perturbed copy and its antithetic twin share their random numbers.
+
+### `utilities`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L49)
+
+```python
+utilities(losses: Array, shaping: bool) -> Array
+```
+
+What each member contributes to the step: higher for lower loss, mean zero.
+
+### `zero_gradient_report`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/hybrid.py#L313)
+
+```python
+zero_gradient_report(
+    loss_fn: LossFn,
+    grad_params: PyTree,
+    members: PyTree,
+) -> dict[str, str]
+```
+
+Gradient-set leaves whose gradient is exactly zero for every member, with the cause.
+
+The cause is read from the jaxpr of the loss at the first member: whether every
+path from the leaf to the loss passes a declared discrete site or cut, or a path
+avoids them all (a structural zero), or there is no path. The reading follows the
+data into loops (`scan`, `while`), branches (`cond`) and nested `jit`.
