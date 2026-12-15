@@ -456,9 +456,7 @@ def clarke_kink_bundle_probe(
 
     dg_f = g0_f - g1_f
     dg_sq = float(np.dot(dg_f, dg_f))
-    t_star = (
-        float(np.clip(float(np.dot(dg_f, g0_f)) / dg_sq, 0.0, 1.0)) if dg_sq > 1e-30 else 0.0
-    )
+    t_star = float(np.clip(float(np.dot(dg_f, g0_f)) / dg_sq, 0.0, 1.0)) if dg_sq > 1e-30 else 0.0
     g_bar = (1.0 - t_star) * g0_f + t_star * g1_f
     clarke_inf = float(np.max(np.abs(g_bar))) if g_bar.size > 0 else 0.0
     slope_flipped = 0.01 < t_star < 0.99
@@ -1470,11 +1468,7 @@ def run_batched_tr_lm_pool(
 
                 idx_pj = jnp.asarray(idx_p, dtype=jnp.int32)
                 tot_prec_p = lam_p + anc_p
-                g_p = (
-                    np.einsum("bmi,bm->bi", j_p, r_p)
-                    + lam_p * u_p
-                    + anc_p * (u_p - mu_p)
-                )
+                g_p = np.einsum("bmi,bm->bi", j_p, r_p) + lam_p * u_p + anc_p * (u_p - mu_p)
                 h_gn_p = np.einsum("bmi,bmj->bij", j_p, j_p) + np.einsum(
                     "bi,ij->bij", tot_prec_p, eye_d_np
                 )
@@ -1659,9 +1653,7 @@ def run_batched_tr_lm_pool(
                         break
 
                     j_new = np.asarray(
-                        jax.device_get(
-                            eval_jac_batch(jnp.asarray(u_next, dtype=np_dtype), idx_pj)
-                        ),
+                        jax.device_get(eval_jac_batch(jnp.asarray(u_next, dtype=np_dtype), idx_pj)),
                         dtype=np.float64,
                     )
                     total_jac_batches += 1
@@ -1726,9 +1718,7 @@ def run_batched_tr_lm_pool(
                                     kink_retries[si] += 1
                                     micro_streak[si] = 0
                             elif (
-                                int(micro_streak[si]) >= 4
-                                and rel_d < 1e-9
-                                and ginf_i <= ftol_guard
+                                int(micro_streak[si]) >= 4 and rel_d < 1e-9 and ginf_i <= ftol_guard
                             ):
                                 ftol_ok_p[si] = True
                                 active_p[si] = False
@@ -1759,9 +1749,7 @@ def run_batched_tr_lm_pool(
                         clarke_tol=clarke_tol,
                         clarke_raw_grad_cap=clarke_cap,
                     )
-                    if np.isfinite(ploss_p[si]) and (
-                        ploss_p[si] < r_prev.final_loss or conv_b
-                    ):
+                    if np.isfinite(ploss_p[si]) and (ploss_p[si] < r_prev.final_loss or conv_b):
                         results[tid] = BatchedTRLMResult(
                             best_u=u_p[si].copy(),
                             init_loss=r_prev.init_loss,
@@ -1835,9 +1823,9 @@ def run_cpu_audit(
 
     def _move(tree: Any) -> Any:
         return jax.tree.map(
-            lambda x: jax.device_put(jax.device_get(x), target_dev)
-            if isinstance(x, jax.Array)
-            else x,
+            lambda x: (
+                jax.device_put(jax.device_get(x), target_dev) if isinstance(x, jax.Array) else x
+            ),
             tree,
         )
 

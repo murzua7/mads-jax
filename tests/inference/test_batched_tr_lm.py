@@ -315,9 +315,7 @@ def test_full_hgn_lbfgs_beats_diagonal_on_rotated_ill_conditioned_nls() -> None:
 
     # Loud NaN refusal
     with pytest.raises(ValueError, match="Non-finite"):
-        projected_lbfgs_direction(
-            np.array([np.nan, 0.0]), np.array([1.0, 1.0]), [], []
-        )
+        projected_lbfgs_direction(np.array([np.nan, 0.0]), np.array([1.0, 1.0]), [], [])
 
 
 def test_clarke_kink_bundle_probe_and_pool_polish_certification() -> None:

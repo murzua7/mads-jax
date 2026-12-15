@@ -45,7 +45,7 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 
 ### `batched_tr_lm_linear_step`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L495)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L493)
 
 ```python
 batched_tr_lm_linear_step(
@@ -239,7 +239,7 @@ One optimization task queued into `run_batched_tr_lm_pool`.
 
 ### `build_batched_tr_lm_kernels`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L588)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L586)
 
 ```python
 build_batched_tr_lm_kernels(*, d_dim: int, cfg: BatchedTRLMConfig) -> BatchedTRLMKernels
@@ -726,7 +726,7 @@ Strategies that run on the host are not supported here.
 
 ### `merge_shard_results`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1850)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1838)
 
 ```python
 merge_shard_results(
@@ -847,7 +847,7 @@ descent (`g_free^T d < 0`). Rejects non-finite inputs loudly.
 
 ### `run_batched_tr_lm_pool`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L983)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L981)
 
 ```python
 run_batched_tr_lm_pool(
@@ -871,7 +871,7 @@ piggybacking initial residual and Jacobian calls onto active steps.
 
 ### `run_batched_vmap_audit`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1873)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1861)
 
 ```python
 run_batched_vmap_audit(
@@ -891,7 +891,7 @@ PyTree per input item.
 
 ### `run_cpu_audit`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1818)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1806)
 
 ```python
 run_cpu_audit(
