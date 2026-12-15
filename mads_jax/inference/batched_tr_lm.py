@@ -217,7 +217,7 @@ def scan_jvp_jacobian(
     when ``fn`` itself uses an inner ``jax.vmap`` (e.g. batched countries x origins). Scanning
     over tangent directions avoids triple-nested ``jax.vmap`` around ``jax.jvp``, which
     silently corrupts GPU Jacobians in JAX/XLA, while keeping exact float64 parity, finite
-    reverse-mode ``jax.grad``, and loud ``NaN`` propagation on non-finite inputs or outputs.
+    reverse-mode ``jax.grad``, and loud ``jnp.nan`` propagation on non-finite inputs or outputs.
     """
     require_float64(allow_float32=allow_float32)
     dtype = jnp.float32 if allow_float32 else jnp.float64
@@ -311,7 +311,7 @@ def projected_lbfgs_direction(
 
     When ``h_gn_0`` (the full symmetric positive-definite Gauss-Newton matrix
     ``J^T J + diag(P)``) is supplied, applies ``(H_gn_free + 1e-6 * diag_free)^{-1}`` as the
-    L-BFGS base preconditioner ``H_0`` with unit scale, delivering fast superlinear convergence
+    L-BFGS base preconditioner with unit scale, delivering fast superlinear convergence
     on rotated ill-conditioned non-zero-residual least-squares problems while enforcing strict
     descent (``g_free^T d < 0``). Rejects non-finite inputs loudly.
     """
