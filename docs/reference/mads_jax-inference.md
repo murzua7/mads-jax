@@ -16,6 +16,9 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`build_batched_tr_lm_kernels`](#build_batched_tr_lm_kernels) | function | Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM. |
 | [`CategoricalSearch`](#categoricalsearch) | dataclass | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](#centred_ranks) | function | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
+| [`clarke_kink_bundle_probe`](#clarke_kink_bundle_probe) | function | Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink. |
+| [`ClarkeKinkProbeResult`](#clarkekinkproberesult) | dataclass | Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink. |
+| [`classify_convergence_status`](#classify_convergence_status) | function | Classify optimizer exit status without marking a high-gradient plateau converged. |
 | [`cma_settings`](#cma_settings) | function |  |
 | [`CMAES`](#cmaes) | dataclass | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
 | [`Eggroll`](#eggroll) | dataclass | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
@@ -26,9 +29,13 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`LMState`](#lmstate) | dataclass | LMState(grad_params: 'PyTree', mu: 'Array', search_state: 'Any'). |
 | [`make_hybrid_step`](#make_hybrid_step) | function | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](#make_lm_hybrid_step) | function | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
+| [`merge_shard_results`](#merge_shard_results) | function | Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards. |
 | [`OpenES`](#openes) | dataclass | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`projected_lbfgs_direction`](#projected_lbfgs_direction) | function | Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction. |
 | [`run_batched_tr_lm_pool`](#run_batched_tr_lm_pool) | function | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
 | [`run_batched_vmap_audit`](#run_batched_vmap_audit) | function | Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel. |
+| [`run_cpu_audit`](#run_cpu_audit) | function | Execute a post-hoc accounting or ledger audit on CPU when the CPU backend is enabled. |
+| [`scan_jvp_jacobian`](#scan_jvp_jacobian) | function | Compute exact `[M, K]` Jacobian via sequential `lax.scan` over forward-mode JVPs. |
 | [`surrogate_check`](#surrogate_check) | function | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
 | [`surrogate_curve`](#surrogate_curve) | function | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
 | [`utilities`](#utilities) | function | What each member contributes to the step: higher for lower loss, mean zero. |
@@ -38,7 +45,7 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 
 ### `batched_tr_lm_linear_step`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L183)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L495)
 
 ```python
 batched_tr_lm_linear_step(
@@ -64,7 +71,7 @@ zero, interior, boundary, and discarded `jnp.where` branches.
 
 ### `BatchedTRLMConfig`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L53)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L57)
 
 ```python
 BatchedTRLMConfig(
@@ -86,6 +93,12 @@ BatchedTRLMConfig(
     nu_backoff: float = 1.5,
     use_cauchy_fallback: bool = True,
     max_cauchy_backtracks: int = 8,
+    use_lbfgs_polish: bool = True,
+    lbfgs_maxiter: int = 35,
+    use_full_hgn_lbfgs: bool = True,
+    use_clarke_kink_bundle: bool = True,
+    clarke_tol: float = 0.0001,
+    clarke_raw_grad_cap: float = 0.02,
     allow_float32: bool = False,
 )
 ```
@@ -116,11 +129,17 @@ Jacobian interface without Python thread-pool scheduling overhead.
 | `nu_backoff` | `float` | `1.5` |
 | `use_cauchy_fallback` | `bool` | `True` |
 | `max_cauchy_backtracks` | `int` | `8` |
+| `use_lbfgs_polish` | `bool` | `True` |
+| `lbfgs_maxiter` | `int` | `35` |
+| `use_full_hgn_lbfgs` | `bool` | `True` |
+| `use_clarke_kink_bundle` | `bool` | `True` |
+| `clarke_tol` | `float` | `0.0001` |
+| `clarke_raw_grad_cap` | `float` | `0.02` |
 | `allow_float32` | `bool` | `False` |
 
 ### `BatchedTRLMKernels`
 
-*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L148)
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L172)
 
 ```python
 BatchedTRLMKernels(
@@ -140,7 +159,7 @@ Flat compiled linear-algebra kernels for device-resident batched TR-LM.
 
 ### `BatchedTRLMResult`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L95)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L105)
 
 ```python
 BatchedTRLMResult(
@@ -163,6 +182,7 @@ BatchedTRLMResult(
     wall_seconds: float,
     final_jacobian: np.ndarray[Any, Any],
     final_residuals: np.ndarray[Any, Any],
+    clarke_grad_inf_norm: float | None = None,
 )
 ```
 
@@ -189,10 +209,11 @@ Outcome of one completed task from `run_batched_tr_lm_pool`.
 | `wall_seconds` | `float` | *required* |
 | `final_jacobian` | `np.ndarray[Any, Any]` | *required* |
 | `final_residuals` | `np.ndarray[Any, Any]` | *required* |
+| `clarke_grad_inf_norm` | `float | None` | `None` |
 
 ### `BatchedTRLMTask`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L83)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L93)
 
 ```python
 BatchedTRLMTask(
@@ -218,7 +239,7 @@ One optimization task queued into `run_batched_tr_lm_pool`.
 
 ### `build_batched_tr_lm_kernels`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L276)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L588)
 
 ```python
 build_batched_tr_lm_kernels(*, d_dim: int, cfg: BatchedTRLMConfig) -> BatchedTRLMKernels
@@ -310,6 +331,89 @@ centred_ranks(losses: Array) -> Array
 ```
 
 Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5.
+
+### `clarke_kink_bundle_probe`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L421)
+
+```python
+clarke_kink_bundle_probe(
+    u: np.ndarray[Any, Any],
+    g_left: np.ndarray[Any, Any],
+    g_right: np.ndarray[Any, Any],
+    loss_left: float,
+    loss_right: float,
+    *,
+    box_limit: float = 3.0,
+    h_gn_0: np.ndarray[Any, Any] | None = None,
+    clarke_tol: float = 0.0001,
+    clarke_raw_grad_cap: float = 0.02,
+    require_nondecrease: bool = True,
+) -> ClarkeKinkProbeResult
+```
+
+Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink.
+
+Finds the minimum-Euclidean-norm convex combination `g_bar = (1 - t*) g_left + t* g_right`
+on the box-free active set. Either certifies Clarke stationarity
+(`0 in conv{g_left, g_right}`) or returns a preconditioned ridge-escape descent direction
+along the kink valley. Rejects non-finite inputs loudly.
+
+### `ClarkeKinkProbeResult`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L131)
+
+```python
+ClarkeKinkProbeResult(
+    t_star: float,
+    g_bar: np.ndarray[Any, Any],
+    clarke_grad_inf: float,
+    raw_grad_inf: float,
+    kink_flipped: bool,
+    clarke_certified: bool,
+    escape_direction: np.ndarray[Any, Any],
+)
+```
+
+Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink.
+
+| Field | Type | Default |
+|---|---|---|
+| `t_star` | `float` | *required* |
+| `g_bar` | `np.ndarray[Any, Any]` | *required* |
+| `clarke_grad_inf` | `float` | *required* |
+| `raw_grad_inf` | `float` | *required* |
+| `kink_flipped` | `bool` | *required* |
+| `clarke_certified` | `bool` | *required* |
+| `escape_direction` | `np.ndarray[Any, Any]` | *required* |
+
+### `classify_convergence_status`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L254)
+
+```python
+classify_convergence_status(
+    grad_inf: float,
+    mu: float,
+    *,
+    ftol_met: bool,
+    gtol: float = 1e-06,
+    ftol_grad_cap: float = 0.001,
+    mu_stall: float = 10000000000.0,
+    polish_ran: bool = False,
+    polish_stalled: bool = False,
+    clarke_grad_inf: float | None = None,
+    clarke_kink_verified: bool = False,
+    clarke_tol: float = 0.0001,
+    clarke_raw_grad_cap: float = 0.02,
+) -> tuple[str, bool]
+```
+
+Classify optimizer exit status without marking a high-gradient plateau converged.
+
+Certifies `converged_clarke_kink` only when a two-sided Wolfe bundle probe confirms
+`0 in conv{g_left, g_right}` below `clarke_tol` with raw gradient under
+`clarke_raw_grad_cap`, keeping the raw one-sided gradient norm unmodified.
 
 ### `cma_settings`
 
@@ -620,6 +724,23 @@ trainer does. The strategy is told the losses at the gradient set the members we
 evaluated with.
 Strategies that run on the host are not supported here.
 
+### `merge_shard_results`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1850)
+
+```python
+merge_shard_results(
+    shards: Sequence[Mapping[str, Any]],
+    *,
+    expected_keys: Sequence[str] | None = None,
+) -> dict[str, Any]
+```
+
+Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards.
+
+Rejects duplicate keys across shards and missing expected keys loudly so multi-GPU
+campaigns never silently overwrite or drop a shard.
+
 ### `OpenES`
 
 *dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L71)
@@ -699,9 +820,34 @@ mean(self, state: OpenESState) -> PyTree
 tell(self, state: OpenESState, noise: Array, losses: Array) -> OpenESState
 ```
 
+### `projected_lbfgs_direction`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L300)
+
+```python
+projected_lbfgs_direction(
+    u: np.ndarray[Any, Any],
+    g: np.ndarray[Any, Any],
+    s_hist: Sequence[np.ndarray[Any, Any]],
+    y_hist: Sequence[np.ndarray[Any, Any]],
+    *,
+    box_limit: float = 3.0,
+    diag_h0: np.ndarray[Any, Any] | None = None,
+    h_gn_0: np.ndarray[Any, Any] | None = None,
+) -> np.ndarray[Any, Any]
+```
+
+Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction.
+
+When `h_gn_0` (the full symmetric positive-definite Gauss-Newton matrix
+`J^T J + diag(P)`) is supplied, applies `(H_gn_free + 1e-6 * diag_free)^{-1}` as the
+L-BFGS base preconditioner `H_0` with unit scale, delivering fast superlinear convergence
+on rotated ill-conditioned non-zero-residual least-squares problems while enforcing strict
+descent (`g_free^T d < 0`). Rejects non-finite inputs loudly.
+
 ### `run_batched_tr_lm_pool`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L671)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L983)
 
 ```python
 run_batched_tr_lm_pool(
@@ -725,7 +871,7 @@ piggybacking initial residual and Jacobian calls onto active steps.
 
 ### `run_batched_vmap_audit`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1111)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1873)
 
 ```python
 run_batched_vmap_audit(
@@ -742,6 +888,48 @@ Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` ker
 Pads the final chunk by repeating the last item so XLA compiles exactly one graph of width
 `chunk_size` regardless of `len(items)`, then trims the padded tail and returns one host
 PyTree per input item.
+
+### `run_cpu_audit`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L1818)
+
+```python
+run_cpu_audit(
+    audit_fn: Callable[..., Any],
+    *args: Any,
+    allow_float32: bool = False,
+    **kwargs: Any,
+) -> Any
+```
+
+Execute a post-hoc accounting or ledger audit on CPU when the CPU backend is enabled.
+
+**Use when:** running eager Python/JAX accounting checks (such as balance-sheet verification)
+on trajectories computed on GPU. Moving the audit tensors onto `jax.devices('cpu')[0]`
+avoids hundreds of tiny synchronous GPU kernel launches while falling back seamlessly when
+`JAX_PLATFORMS` disables CPU.
+
+### `scan_jvp_jacobian`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L207)
+
+```python
+scan_jvp_jacobian(
+    fn: Callable[..., Array],
+    u: Array,
+    *extra_args: Any,
+    tangent_basis: Array | None = None,
+    allow_float32: bool = False,
+) -> Array
+```
+
+Compute exact `[M, K]` Jacobian via sequential `lax.scan` over forward-mode JVPs.
+
+**Use when:** differentiating a vector-valued residual function inside an outer `jax.vmap`
+when `fn` itself uses an inner `jax.vmap` (e.g. batched countries x origins). Scanning
+over tangent directions avoids triple-nested `jax.vmap` around `jax.jvp`, which
+silently corrupts GPU Jacobians in JAX/XLA, while keeping exact float64 parity, finite
+reverse-mode `jax.grad`, and loud `NaN` propagation on non-finite inputs or outputs.
 
 ### `surrogate_check`
 

@@ -204,6 +204,9 @@ to the source.
 | [`build_batched_tr_lm_kernels`](mads_jax-inference.md#build_batched_tr_lm_kernels) | Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM. |
 | [`CategoricalSearch`](mads_jax-inference.md#categoricalsearch) | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](mads_jax-inference.md#centred_ranks) | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
+| [`clarke_kink_bundle_probe`](mads_jax-inference.md#clarke_kink_bundle_probe) | Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink. |
+| [`ClarkeKinkProbeResult`](mads_jax-inference.md#clarkekinkproberesult) | Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink. |
+| [`classify_convergence_status`](mads_jax-inference.md#classify_convergence_status) | Classify optimizer exit status without marking a high-gradient plateau converged. |
 | [`cma_settings`](mads_jax-inference.md#cma_settings) |  |
 | [`CMAES`](mads_jax-inference.md#cmaes) | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
 | [`Eggroll`](mads_jax-inference.md#eggroll) | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
@@ -214,9 +217,13 @@ to the source.
 | [`LMState`](mads_jax-inference.md#lmstate) | LMState(grad_params: 'PyTree', mu: 'Array', search_state: 'Any'). |
 | [`make_hybrid_step`](mads_jax-inference.md#make_hybrid_step) | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](mads_jax-inference.md#make_lm_hybrid_step) | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
+| [`merge_shard_results`](mads_jax-inference.md#merge_shard_results) | Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards. |
 | [`OpenES`](mads_jax-inference.md#openes) | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`projected_lbfgs_direction`](mads_jax-inference.md#projected_lbfgs_direction) | Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction. |
 | [`run_batched_tr_lm_pool`](mads_jax-inference.md#run_batched_tr_lm_pool) | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
 | [`run_batched_vmap_audit`](mads_jax-inference.md#run_batched_vmap_audit) | Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel. |
+| [`run_cpu_audit`](mads_jax-inference.md#run_cpu_audit) | Execute a post-hoc accounting or ledger audit on CPU when the CPU backend is enabled. |
+| [`scan_jvp_jacobian`](mads_jax-inference.md#scan_jvp_jacobian) | Compute exact `[M, K]` Jacobian via sequential `lax.scan` over forward-mode JVPs. |
 | [`surrogate_check`](mads_jax-inference.md#surrogate_check) | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
 | [`surrogate_curve`](mads_jax-inference.md#surrogate_curve) | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
 | [`utilities`](mads_jax-inference.md#utilities) | What each member contributes to the step: higher for lower loss, mean zero. |

@@ -19,14 +19,16 @@ explicitly opts into float32, and refuses non-finite initial inputs loudly.
 
 from __future__ import annotations
 
+import os
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 
 import jax
 import jax.numpy as jnp
 import numpy as np
+from jax import lax
 
 from mads_jax._precision import require_float64
 
@@ -39,6 +41,7 @@ STATUS_CONV_STEP: int = 2
 STATUS_CONV_FTOL: int = 3
 STATUS_STALLED: int = 4
 STATUS_MAX_STEPS: int = 5
+STATUS_CONV_CLARKE_KINK: int = 6
 
 _STATUS_NAMES: dict[int, str] = {
     STATUS_ACTIVE: "active",
@@ -47,6 +50,7 @@ _STATUS_NAMES: dict[int, str] = {
     STATUS_CONV_FTOL: "converged_ftol",
     STATUS_STALLED: "stalled",
     STATUS_MAX_STEPS: "max_steps",
+    STATUS_CONV_CLARKE_KINK: "converged_clarke_kink",
 }
 
 
@@ -77,6 +81,12 @@ class BatchedTRLMConfig:
     nu_backoff: float = 1.5
     use_cauchy_fallback: bool = True
     max_cauchy_backtracks: int = 8
+    use_lbfgs_polish: bool = True
+    lbfgs_maxiter: int = 35
+    use_full_hgn_lbfgs: bool = True
+    use_clarke_kink_bundle: bool = True
+    clarke_tol: float = 1e-4
+    clarke_raw_grad_cap: float = 2e-2
     allow_float32: bool = False
 
 
@@ -115,6 +125,20 @@ class BatchedTRLMResult:
     wall_seconds: float
     final_jacobian: np.ndarray[Any, Any]
     final_residuals: np.ndarray[Any, Any]
+    clarke_grad_inf_norm: float | None = None
+
+
+@dataclass(frozen=True)
+class ClarkeKinkProbeResult:
+    """Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink."""
+
+    t_star: float
+    g_bar: np.ndarray[Any, Any]
+    clarke_grad_inf: float
+    raw_grad_inf: float
+    kink_flipped: bool
+    clarke_certified: bool
+    escape_direction: np.ndarray[Any, Any]
 
 
 class _SlotState(NamedTuple):
@@ -178,6 +202,294 @@ def _as_dim_vec(
     arr = np.asarray(val, dtype=np.float64)
     vec = np.full((d_dim,), float(arr), dtype=np.float64) if arr.ndim == 0 else arr.reshape(d_dim)
     return _check_finite_np(vec, name)
+
+
+def scan_jvp_jacobian(
+    fn: Callable[..., Array],
+    u: Array,
+    *extra_args: Any,
+    tangent_basis: Array | None = None,
+    allow_float32: bool = False,
+) -> Array:
+    """Compute exact ``[M, K]`` Jacobian via sequential ``lax.scan`` over forward-mode JVPs.
+
+    Use when: differentiating a vector-valued residual function inside an outer ``jax.vmap``
+    when ``fn`` itself uses an inner ``jax.vmap`` (e.g. batched countries x origins). Scanning
+    over tangent directions avoids triple-nested ``jax.vmap`` around ``jax.jvp``, which
+    silently corrupts GPU Jacobians in JAX/XLA, while keeping exact float64 parity, finite
+    reverse-mode ``jax.grad``, and loud ``NaN`` propagation on non-finite inputs or outputs.
+    """
+    require_float64(allow_float32=allow_float32)
+    dtype = jnp.float32 if allow_float32 else jnp.float64
+    u_arr = jnp.asarray(u, dtype=dtype)
+    if u_arr.ndim != 1 or int(u_arr.shape[0]) < 1:
+        raise ValueError(f"u must be a non-empty 1D array, got shape {u_arr.shape}.")
+    d_dim = int(u_arr.shape[0])
+
+    if tangent_basis is None:
+        basis_arr = jnp.eye(d_dim, dtype=dtype)
+    else:
+        basis_arr = jnp.asarray(tangent_basis, dtype=dtype)
+        if basis_arr.ndim != 2 or int(basis_arr.shape[1]) != d_dim or int(basis_arr.shape[0]) < 1:
+            raise ValueError(
+                f"tangent_basis must have shape [n_dirs>=1, {d_dim}], got {basis_arr.shape}."
+            )
+
+    bad_in = jnp.any(~jnp.isfinite(u_arr)) | jnp.any(~jnp.isfinite(basis_arr))
+    safe_u = jnp.where(jnp.isfinite(u_arr), u_arr, 0.0)
+    safe_basis = jnp.where(jnp.isfinite(basis_arr), basis_arr, 0.0)
+
+    def _eval_u(u_val: Array) -> Array:
+        return jnp.asarray(fn(u_val, *extra_args), dtype=dtype).reshape(-1)
+
+    def _scan_step(_carry: None, tangent: Array) -> tuple[None, tuple[Array, Array]]:
+        primal, jvp_col = jax.jvp(_eval_u, (safe_u,), (tangent,))
+        return None, (primal, jvp_col)
+
+    _, (primals, jac_t) = lax.scan(_scan_step, None, safe_basis)
+    bad_out = bad_in | jnp.any(~jnp.isfinite(primals)) | jnp.any(~jnp.isfinite(jac_t))
+    return jnp.where(bad_out, jnp.nan, jac_t.T)
+
+
+def classify_convergence_status(
+    grad_inf: float,
+    mu: float,
+    *,
+    ftol_met: bool,
+    gtol: float = 1e-6,
+    ftol_grad_cap: float = 1e-3,
+    mu_stall: float = 1e10,
+    polish_ran: bool = False,
+    polish_stalled: bool = False,
+    clarke_grad_inf: float | None = None,
+    clarke_kink_verified: bool = False,
+    clarke_tol: float = 1e-4,
+    clarke_raw_grad_cap: float = 2e-2,
+) -> tuple[str, bool]:
+    """Classify optimizer exit status without marking a high-gradient plateau converged.
+
+    Certifies ``converged_clarke_kink`` only when a two-sided Wolfe bundle probe confirms
+    ``0 in conv{g_left, g_right}`` below ``clarke_tol`` with raw gradient under
+    ``clarke_raw_grad_cap``, keeping the raw one-sided gradient norm unmodified.
+    """
+    if not np.isfinite(grad_inf) or not np.isfinite(mu):
+        return "non_finite", False
+    if grad_inf < gtol:
+        return "converged_grad", True
+    if ftol_met and grad_inf < ftol_grad_cap:
+        return "converged_ftol", True
+    if (
+        clarke_kink_verified
+        and clarke_grad_inf is not None
+        and np.isfinite(clarke_grad_inf)
+        and clarke_grad_inf < clarke_tol
+        and grad_inf < clarke_raw_grad_cap
+    ):
+        return "converged_clarke_kink", True
+    if polish_ran:
+        if polish_stalled:
+            return "stalled", False
+        return "max_steps", False
+    if mu >= mu_stall:
+        return "stalled", False
+    if ftol_met:
+        return "stalled_plateau", False
+    return "max_steps", False
+
+
+def projected_lbfgs_direction(
+    u: np.ndarray[Any, Any],
+    g: np.ndarray[Any, Any],
+    s_hist: Sequence[np.ndarray[Any, Any]],
+    y_hist: Sequence[np.ndarray[Any, Any]],
+    *,
+    box_limit: float = 3.0,
+    diag_h0: np.ndarray[Any, Any] | None = None,
+    h_gn_0: np.ndarray[Any, Any] | None = None,
+) -> np.ndarray[Any, Any]:
+    """Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction.
+
+    When ``h_gn_0`` (the full symmetric positive-definite Gauss-Newton matrix
+    ``J^T J + diag(P)``) is supplied, applies ``(H_gn_free + 1e-6 * diag_free)^{-1}`` as the
+    L-BFGS base preconditioner ``H_0`` with unit scale, delivering fast superlinear convergence
+    on rotated ill-conditioned non-zero-residual least-squares problems while enforcing strict
+    descent (``g_free^T d < 0``). Rejects non-finite inputs loudly.
+    """
+    u_a = _check_finite_np(np.asarray(u, dtype=np.float64).reshape(-1), "u")
+    g_a = _check_finite_np(np.asarray(g, dtype=np.float64).reshape(-1), "g")
+    if u_a.shape != g_a.shape:
+        raise ValueError(f"u shape {u_a.shape} != g shape {g_a.shape}.")
+    if len(s_hist) != len(y_hist):
+        raise ValueError(f"s_hist length {len(s_hist)} != y_hist length {len(y_hist)}.")
+
+    bl = float(box_limit)
+    at_lo = (u_a <= -bl + 1e-9) & (g_a > 0.0)
+    at_hi = (u_a >= bl - 1e-9) & (g_a < 0.0)
+    free = ~(at_lo | at_hi)
+    g_free = np.where(free, g_a, 0.0)
+    gn = float(np.linalg.norm(g_free))
+    if gn < 1e-15:
+        return np.zeros_like(u_a)
+
+    h_sub_full: np.ndarray[Any, Any] | None = None
+    h0_inv_diag: np.ndarray[Any, Any] = np.ones_like(u_a)
+    if h_gn_0 is not None:
+        h_mat = _check_finite_np(np.asarray(h_gn_0, dtype=np.float64), "h_gn_0")
+        if h_mat.shape != (u_a.size, u_a.size):
+            raise ValueError(f"h_gn_0 must have shape {(u_a.size, u_a.size)}, got {h_mat.shape}.")
+        h_sym = 0.5 * (h_mat + h_mat.T)
+        diag_h = np.maximum(np.diag(h_sym), 1e-4)
+        h0_inv_diag = 1.0 / diag_h
+        h_sub_full = np.where(free[:, None] & free[None, :], h_sym, 0.0) + np.diag(
+            np.where(free, 1e-6 * diag_h, 1.0)
+        )
+    elif diag_h0 is not None:
+        h0_arr = _check_finite_np(np.asarray(diag_h0, dtype=np.float64).reshape(-1), "diag_h0")
+        if h0_arr.shape != u_a.shape:
+            raise ValueError(f"diag_h0 must have shape {u_a.shape}, got {h0_arr.shape}.")
+        h0_inv_diag = 1.0 / np.maximum(h0_arr, 1e-4)
+
+    def _apply_h0_inv(v: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+        v_f = np.where(free, v, 0.0)
+        if h_sub_full is not None:
+            try:
+                sol = np.linalg.solve(h_sub_full, v_f)
+                if bool(np.all(np.isfinite(sol))):
+                    return np.where(free, sol, 0.0)
+            except np.linalg.LinAlgError:
+                pass
+        return np.where(free, h0_inv_diag * v_f, 0.0)
+
+    q = g_free.copy()
+    m = len(s_hist)
+    s_clean: list[np.ndarray[Any, Any]] = []
+    y_clean: list[np.ndarray[Any, Any]] = []
+    for i in range(m):
+        si = _check_finite_np(np.asarray(s_hist[i], dtype=np.float64).reshape(-1), f"s_hist[{i}]")
+        yi = _check_finite_np(np.asarray(y_hist[i], dtype=np.float64).reshape(-1), f"y_hist[{i}]")
+        if si.shape != u_a.shape or yi.shape != u_a.shape:
+            raise ValueError(f"History entry {i} shape mismatch against u shape {u_a.shape}.")
+        s_clean.append(si)
+        y_clean.append(yi)
+
+    alphas: list[float] = [0.0] * m
+    rhos: list[float] = [0.0] * m
+    for i in range(m - 1, -1, -1):
+        si = np.where(free, s_clean[i], 0.0)
+        yi = np.where(free, y_clean[i], 0.0)
+        sy = float(np.dot(si, yi))
+        sn = float(np.linalg.norm(si))
+        yn = float(np.linalg.norm(yi))
+        if sy > 1e-14 * sn * yn and sy > 1e-30:
+            rho = 1.0 / sy
+            rhos[i] = rho
+            a_i = rho * float(np.dot(si, q))
+            alphas[i] = a_i
+            q = q - a_i * yi
+
+    if h_sub_full is not None:
+        r_vec = _apply_h0_inv(q)
+    else:
+        gamma = 1.0
+        for i in range(m - 1, -1, -1):
+            if rhos[i] > 0.0:
+                si = np.where(free, s_clean[i], 0.0)
+                yi = np.where(free, y_clean[i], 0.0)
+                yhy = float(np.dot(yi, h0_inv_diag * yi))
+                if yhy > 1e-30:
+                    gamma = float(np.dot(si, yi)) / yhy
+                    break
+        r_vec = gamma * _apply_h0_inv(q)
+
+    for i in range(m):
+        if rhos[i] > 0.0:
+            si = np.where(free, s_clean[i], 0.0)
+            yi = np.where(free, y_clean[i], 0.0)
+            beta = rhos[i] * float(np.dot(yi, r_vec))
+            r_vec = r_vec + si * (alphas[i] - beta)
+
+    d = np.where(free, -r_vec, 0.0)
+    dn = float(np.linalg.norm(d))
+    if (not bool(np.all(np.isfinite(d)))) or float(np.dot(g_free, d)) >= -1e-14 * gn * dn:
+        d = -_apply_h0_inv(g_free)
+    d_inf = float(np.max(np.abs(d)))
+    if d_inf > 1.0:
+        d = d / d_inf
+    return d
+
+
+def clarke_kink_bundle_probe(
+    u: np.ndarray[Any, Any],
+    g_left: np.ndarray[Any, Any],
+    g_right: np.ndarray[Any, Any],
+    loss_left: float,
+    loss_right: float,
+    *,
+    box_limit: float = 3.0,
+    h_gn_0: np.ndarray[Any, Any] | None = None,
+    clarke_tol: float = 1e-4,
+    clarke_raw_grad_cap: float = 2e-2,
+    require_nondecrease: bool = True,
+) -> ClarkeKinkProbeResult:
+    """Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink.
+
+    Finds the minimum-Euclidean-norm convex combination ``g_bar = (1 - t*) g_left + t* g_right``
+    on the box-free active set. Either certifies Clarke stationarity
+    (``0 in conv{g_left, g_right}``) or returns a preconditioned ridge-escape descent direction
+    along the kink valley. Rejects non-finite inputs loudly.
+    """
+    u_a = _check_finite_np(np.asarray(u, dtype=np.float64).reshape(-1), "u")
+    g0 = _check_finite_np(np.asarray(g_left, dtype=np.float64).reshape(-1), "g_left")
+    g1 = _check_finite_np(np.asarray(g_right, dtype=np.float64).reshape(-1), "g_right")
+    if g0.shape != u_a.shape or g1.shape != u_a.shape:
+        raise ValueError("u, g_left, and g_right must have identical shapes.")
+    if not (np.isfinite(loss_left) and np.isfinite(loss_right)):
+        raise ValueError("Non-finite loss_left or loss_right in clarke_kink_bundle_probe.")
+
+    bl = float(box_limit)
+    at_lo = (u_a <= -bl + 1e-9) & (g0 > 0.0)
+    at_hi = (u_a >= bl - 1e-9) & (g0 < 0.0)
+    free = ~(at_lo | at_hi)
+    g0_f = np.where(free, g0, 0.0)
+    g1_f = np.where(free, g1, 0.0)
+    raw_grad_inf = float(np.max(np.abs(g0_f))) if g0_f.size > 0 else 0.0
+
+    dg_f = g0_f - g1_f
+    dg_sq = float(np.dot(dg_f, dg_f))
+    t_star = (
+        float(np.clip(float(np.dot(dg_f, g0_f)) / dg_sq, 0.0, 1.0)) if dg_sq > 1e-30 else 0.0
+    )
+    g_bar = (1.0 - t_star) * g0_f + t_star * g1_f
+    clarke_inf = float(np.max(np.abs(g_bar))) if g_bar.size > 0 else 0.0
+    slope_flipped = 0.01 < t_star < 0.99
+    kink_flipped = slope_flipped and ((loss_right >= loss_left) if require_nondecrease else True)
+    clarke_certified = (
+        kink_flipped
+        and (clarke_inf < float(clarke_tol))
+        and (raw_grad_inf < float(clarke_raw_grad_cap))
+    )
+
+    if kink_flipped and (not clarke_certified) and (clarke_inf < 0.85 * raw_grad_inf):
+        escape_dir = projected_lbfgs_direction(
+            u_a,
+            g_bar,
+            [],
+            [],
+            box_limit=bl,
+            h_gn_0=h_gn_0,
+        )
+    else:
+        escape_dir = np.zeros_like(u_a)
+
+    return ClarkeKinkProbeResult(
+        t_star=t_star,
+        g_bar=g_bar,
+        clarke_grad_inf=clarke_inf,
+        raw_grad_inf=raw_grad_inf,
+        kink_flipped=kink_flipped,
+        clarke_certified=clarke_certified,
+        escape_direction=escape_dir,
+    )
 
 
 def batched_tr_lm_linear_step(
@@ -705,6 +1017,9 @@ def run_batched_tr_lm_pool(
             "total_jac_slot_evals": 0,
             "res_slot_duty_cycle": 1.0,
             "jac_slot_duty_cycle": 1.0,
+            "n_polished": 0,
+            "n_clarke_kink_certified": 0,
+            "polish_wall_s": 0.0,
             "wall_s": 0.0,
         }
 
@@ -773,6 +1088,7 @@ def run_batched_tr_lm_pool(
     slot_init_ginf[:] = np.asarray(init_g_h, dtype=np.float64)
 
     results: dict[int, BatchedTRLMResult] = {}
+    task_by_id: dict[int, BatchedTRLMTask] = {int(tk.task_id): tk for tk in tasks}
     total_res_batches = 1
     total_jac_batches = 1
     total_res_slot_evals = int(np.sum(act_a))
@@ -1089,6 +1405,394 @@ def run_batched_tr_lm_pool(
                 slot_pending_init[si] = False
             st_dev = kern.splice_slots(st_dev, st_new, pending_j)
 
+    # Phase 2: zero-extra-compile fixed-width full-H_gn projected L-BFGS + Clarke-kink bundle
+    n_polished = 0
+    n_clarke_certified = 0
+    polish_wall_s = 0.0
+    if eff_cfg.use_lbfgs_polish and int(eff_cfg.max_steps) > 0 and int(eff_cfg.lbfgs_maxiter) > 0:
+        stalled_tids = [tid for tid, res_i in results.items() if not res_i.converged]
+        if stalled_tids:
+            t_pol0 = time.perf_counter()
+            bl = float(eff_cfg.box_limit)
+            gtol = float(eff_cfg.gtol)
+            ftol = float(eff_cfg.ftol)
+            ftol_guard = float(eff_cfg.ftol_grad_guard)
+            use_full_hgn = bool(eff_cfg.use_full_hgn_lbfgs)
+            use_clarke = bool(eff_cfg.use_clarke_kink_bundle)
+            clarke_tol = float(eff_cfg.clarke_tol)
+            clarke_cap = float(eff_cfg.clarke_raw_grad_cap)
+            eye_d_np = np.eye(d_dim, dtype=np.float64)
+            alpha_grid = (
+                1.0,
+                0.5,
+                0.25,
+                0.125,
+                0.0625,
+                0.03125,
+                0.015625,
+                0.00390625,
+                0.0009765625,
+                0.000244140625,
+                6.103515625e-5,
+                1.52587890625e-5,
+                1e-6,
+                1e-8,
+            )
+
+            for chunk_start in range(0, len(stalled_tids), w):
+                chunk_tids = stalled_tids[chunk_start : chunk_start + w]
+                real_n = len(chunk_tids)
+                pad_tids = list(chunk_tids) + [chunk_tids[-1]] * (w - real_n)
+
+                u_p = np.zeros((w, d_dim), dtype=np.float64)
+                idx_p = np.zeros((w,), dtype=np.int32)
+                lam_p = np.zeros((w, d_dim), dtype=np.float64)
+                mu_p = np.zeros((w, d_dim), dtype=np.float64)
+                anc_p = np.zeros((w, d_dim), dtype=np.float64)
+                r_p = np.stack([results[tid].final_residuals for tid in pad_tids], axis=0).astype(
+                    np.float64
+                )
+                j_p = np.stack([results[tid].final_jacobian for tid in pad_tids], axis=0).astype(
+                    np.float64
+                )
+                ploss_p = np.zeros((w,), dtype=np.float64)
+                dloss_p = np.zeros((w,), dtype=np.float64)
+                for si, tid in enumerate(pad_tids):
+                    tk = task_by_id[tid]
+                    r_prev = results[tid]
+                    u_p[si] = r_prev.best_u
+                    idx_p[si] = int(tk.data_idx)
+                    lam_p[si] = _as_dim_vec(tk.prior_prec, d_dim, default=0.0, name="prior_prec")
+                    mu_p[si] = _as_dim_vec(tk.prior_mean, d_dim, default=0.0, name="prior_mean")
+                    anc_p[si] = _as_dim_vec(tk.anchor_prec, d_dim, default=0.0, name="anchor_prec")
+                    ploss_p[si] = r_prev.final_loss
+                    dloss_p[si] = r_prev.final_data_loss
+
+                idx_pj = jnp.asarray(idx_p, dtype=jnp.int32)
+                tot_prec_p = lam_p + anc_p
+                g_p = (
+                    np.einsum("bmi,bm->bi", j_p, r_p)
+                    + lam_p * u_p
+                    + anc_p * (u_p - mu_p)
+                )
+                h_gn_p = np.einsum("bmi,bmj->bij", j_p, j_p) + np.einsum(
+                    "bi,ij->bij", tot_prec_p, eye_d_np
+                )
+
+                active_p = np.zeros((w,), dtype=bool)
+                active_p[:real_n] = True
+                s_hists: list[list[np.ndarray[Any, Any]]] = [[] for _ in range(w)]
+                y_hists: list[list[np.ndarray[Any, Any]]] = [[] for _ in range(w)]
+                override_dirs = np.zeros((w, d_dim), dtype=np.float64)
+                use_override = np.zeros((w,), dtype=bool)
+                kink_retries = np.zeros((w,), dtype=np.int32)
+                micro_streak = np.zeros((w,), dtype=np.int32)
+                clarke_inf_p = np.full((w,), np.nan, dtype=np.float64)
+                clarke_ok_p = np.zeros((w,), dtype=bool)
+                ftol_ok_p = np.zeros((w,), dtype=bool)
+                stalled_p = np.zeros((w,), dtype=bool)
+                add_acc = np.zeros((w,), dtype=np.int32)
+                add_res = np.zeros((w,), dtype=np.int32)
+                add_jac = np.zeros((w,), dtype=np.int32)
+                last_sn_p = np.zeros((w,), dtype=np.float64)
+
+                for _lb in range(int(eff_cfg.lbfgs_maxiter)):
+                    if not bool(np.any(active_p)):
+                        break
+                    dirs_p = np.zeros((w, d_dim), dtype=np.float64)
+                    g_dot_d = np.zeros((w,), dtype=np.float64)
+                    for si in range(real_n):
+                        if not active_p[si]:
+                            continue
+                        if use_override[si]:
+                            dirs_p[si] = override_dirs[si]
+                            use_override[si] = False
+                        elif np.all(np.isfinite(u_p[si])) and np.all(np.isfinite(g_p[si])):
+                            dirs_p[si] = projected_lbfgs_direction(
+                                u_p[si],
+                                g_p[si],
+                                s_hists[si],
+                                y_hists[si],
+                                box_limit=bl,
+                                h_gn_0=h_gn_p[si] if use_full_hgn else None,
+                                diag_h0=None if use_full_hgn else np.diag(h_gn_p[si]),
+                            )
+                        g_dot_d[si] = float(np.dot(g_p[si], dirs_p[si]))
+
+                    acc_lb = np.zeros((w,), dtype=bool)
+                    u_next = u_p.copy()
+                    r_next = r_p.copy()
+                    pl_next = ploss_p.copy()
+                    dl_next = dloss_p.copy()
+
+                    for alpha in alpha_grid:
+                        need_p = active_p & (~acc_lb)
+                        if not bool(np.any(need_p)):
+                            break
+                        u_cand = u_next.copy()
+                        for si in range(real_n):
+                            if need_p[si]:
+                                u_cand[si] = np.clip(u_p[si] + alpha * dirs_p[si], -bl, bl)
+                        r_try = np.asarray(
+                            jax.device_get(
+                                eval_res_batch(jnp.asarray(u_cand, dtype=np_dtype), idx_pj)
+                            ),
+                            dtype=np.float64,
+                        )
+                        total_res_batches += 1
+                        total_res_slot_evals += int(np.sum(need_p))
+                        add_res += need_p.astype(np.int32)
+                        r_fin = np.all(np.isfinite(r_try), axis=1)
+                        dl_try = 0.5 * np.sum(np.where(r_fin[:, None], r_try, 0.0) ** 2, axis=1)
+                        du_try = u_cand - mu_p
+                        pl_try = (
+                            dl_try
+                            + 0.5 * np.sum(lam_p * u_cand * u_cand, axis=1)
+                            + 0.5 * np.sum(anc_p * du_try * du_try, axis=1)
+                        )
+                        armijo_rhs = np.minimum(
+                            ploss_p + float(eff_cfg.armijo_c1) * alpha * np.minimum(g_dot_d, 0.0),
+                            ploss_p,
+                        )
+                        imp = need_p & r_fin & np.isfinite(pl_try) & (pl_try <= armijo_rhs)
+                        for si in range(real_n):
+                            if imp[si]:
+                                u_next[si] = u_cand[si]
+                                r_next[si] = r_try[si]
+                                pl_next[si] = pl_try[si]
+                                dl_next[si] = dl_try[si]
+                                acc_lb[si] = True
+                                add_acc[si] += 1
+                                last_sn_p[si] = float(np.linalg.norm(u_cand[si] - u_p[si]))
+
+                    reset_any = False
+                    probe_need = np.zeros((w,), dtype=bool)
+                    for si in range(real_n):
+                        if active_p[si] and (not acc_lb[si]):
+                            if s_hists[si]:
+                                s_hists[si].clear()
+                                y_hists[si].clear()
+                                reset_any = True
+                            elif use_clarke:
+                                probe_need[si] = True
+                            else:
+                                active_p[si] = False
+                                stalled_p[si] = True
+
+                    if bool(np.any(probe_need)):
+                        u_pr = u_p.copy()
+                        for si in range(real_n):
+                            if probe_need[si]:
+                                dn = float(np.linalg.norm(dirs_p[si]))
+                                step_pr = (
+                                    (1e-6 / max(dn, 1e-12)) * dirs_p[si]
+                                    if dn > 0.0
+                                    else np.zeros_like(u_p[si])
+                                )
+                                u_pr[si] = np.clip(u_p[si] + step_pr, -bl, bl)
+                        u_pr_j = jnp.asarray(u_pr, dtype=np_dtype)
+                        r_pr = np.asarray(
+                            jax.device_get(eval_res_batch(u_pr_j, idx_pj)), dtype=np.float64
+                        )
+                        j_pr = np.asarray(
+                            jax.device_get(eval_jac_batch(u_pr_j, idx_pj)), dtype=np.float64
+                        )
+                        total_res_batches += 1
+                        total_jac_batches += 1
+                        n_pr = int(np.sum(probe_need))
+                        total_res_slot_evals += n_pr
+                        total_jac_slot_evals += n_pr
+                        add_res += probe_need.astype(np.int32)
+                        add_jac += probe_need.astype(np.int32)
+                        dl_pr = 0.5 * np.sum(r_pr * r_pr, axis=1)
+                        pl_pr = (
+                            dl_pr
+                            + 0.5 * np.sum(lam_p * u_pr * u_pr, axis=1)
+                            + 0.5 * np.sum(anc_p * (u_pr - mu_p) ** 2, axis=1)
+                        )
+                        g_pr = (
+                            np.einsum("bmi,bm->bi", j_pr, r_pr)
+                            + lam_p * u_pr
+                            + anc_p * (u_pr - mu_p)
+                        )
+                        for si in range(real_n):
+                            if not probe_need[si]:
+                                continue
+                            if (
+                                np.all(np.isfinite(g_pr[si]))
+                                and np.isfinite(pl_pr[si])
+                                and np.all(np.isfinite(g_p[si]))
+                            ):
+                                ck = clarke_kink_bundle_probe(
+                                    u_p[si],
+                                    g_p[si],
+                                    g_pr[si],
+                                    float(ploss_p[si]),
+                                    float(pl_pr[si]),
+                                    box_limit=bl,
+                                    h_gn_0=h_gn_p[si] if use_full_hgn else None,
+                                    clarke_tol=clarke_tol,
+                                    clarke_raw_grad_cap=clarke_cap,
+                                )
+                                clarke_inf_p[si] = ck.clarke_grad_inf
+                                if ck.clarke_certified:
+                                    clarke_ok_p[si] = True
+                                    active_p[si] = False
+                                elif (
+                                    float(np.linalg.norm(ck.escape_direction)) > 1e-12
+                                    and int(kink_retries[si]) < 4
+                                ):
+                                    override_dirs[si] = ck.escape_direction
+                                    use_override[si] = True
+                                    kink_retries[si] += 1
+                                    reset_any = True
+                                else:
+                                    active_p[si] = False
+                                    stalled_p[si] = True
+                            else:
+                                active_p[si] = False
+                                stalled_p[si] = True
+
+                    if not bool(np.any(acc_lb)):
+                        if reset_any:
+                            continue
+                        break
+
+                    j_new = np.asarray(
+                        jax.device_get(
+                            eval_jac_batch(jnp.asarray(u_next, dtype=np_dtype), idx_pj)
+                        ),
+                        dtype=np.float64,
+                    )
+                    total_jac_batches += 1
+                    total_jac_slot_evals += int(np.sum(acc_lb))
+                    add_jac += acc_lb.astype(np.int32)
+                    for si in range(real_n):
+                        if not acc_lb[si]:
+                            continue
+                        j_p[si] = j_new[si]
+                        g_new_i = (
+                            j_new[si].T @ r_next[si]
+                            + lam_p[si] * u_next[si]
+                            + anc_p[si] * (u_next[si] - mu_p[si])
+                        )
+                        h_new_i = j_new[si].T @ j_new[si] + np.diag(tot_prec_p[si])
+                        s_i = u_next[si] - u_p[si]
+                        y_i = g_new_i - g_p[si]
+                        sy_i = float(np.dot(s_i, y_i))
+                        sn_i = float(np.linalg.norm(s_i))
+                        yn_i = float(np.linalg.norm(y_i))
+                        if sy_i > 1e-12 * sn_i * yn_i and sy_i > 1e-30:
+                            s_hists[si].append(s_i)
+                            y_hists[si].append(y_i)
+                            if len(s_hists[si]) > 15:
+                                s_hists[si].pop(0)
+                                y_hists[si].pop(0)
+
+                        rel_d = (ploss_p[si] - pl_next[si]) / max(abs(ploss_p[si]), 1.0)
+                        at_lo_i = (u_next[si] <= -bl + 1e-9) & (g_new_i > 0.0)
+                        at_hi_i = (u_next[si] >= bl - 1e-9) & (g_new_i < 0.0)
+                        g_new_f = np.where(~(at_lo_i | at_hi_i), g_new_i, 0.0)
+                        ginf_i = float(np.max(np.abs(g_new_f)))
+                        micro_streak[si] = (micro_streak[si] + 1) if rel_d < 1e-7 else 0
+                        if ginf_i < gtol or (rel_d < ftol and ginf_i <= ftol_guard):
+                            if ginf_i <= ftol_guard:
+                                ftol_ok_p[si] = True
+                            active_p[si] = False
+                        elif use_clarke and int(micro_streak[si]) >= 3:
+                            ck_m = clarke_kink_bundle_probe(
+                                u_next[si],
+                                g_p[si],
+                                g_new_i,
+                                float(ploss_p[si]),
+                                float(pl_next[si]),
+                                box_limit=bl,
+                                h_gn_0=h_new_i if use_full_hgn else None,
+                                clarke_tol=clarke_tol,
+                                clarke_raw_grad_cap=clarke_cap,
+                                require_nondecrease=False,
+                            )
+                            if 0.01 < ck_m.t_star < 0.99:
+                                clarke_inf_p[si] = ck_m.clarke_grad_inf
+                                if ck_m.clarke_certified:
+                                    clarke_ok_p[si] = True
+                                    active_p[si] = False
+                                elif (
+                                    float(np.linalg.norm(ck_m.escape_direction)) > 1e-12
+                                    and int(kink_retries[si]) < 4
+                                ):
+                                    override_dirs[si] = ck_m.escape_direction
+                                    use_override[si] = True
+                                    kink_retries[si] += 1
+                                    micro_streak[si] = 0
+                            elif (
+                                int(micro_streak[si]) >= 4
+                                and rel_d < 1e-9
+                                and ginf_i <= ftol_guard
+                            ):
+                                ftol_ok_p[si] = True
+                                active_p[si] = False
+
+                        u_p[si] = u_next[si]
+                        r_p[si] = r_next[si]
+                        ploss_p[si] = pl_next[si]
+                        dloss_p[si] = dl_next[si]
+                        g_p[si] = g_new_i
+                        h_gn_p[si] = h_new_i
+
+                for si, tid in enumerate(chunk_tids):
+                    r_prev = results[tid]
+                    at_lo_i = (u_p[si] <= -bl + 1e-9) & (g_p[si] > 0.0)
+                    at_hi_i = (u_p[si] >= bl - 1e-9) & (g_p[si] < 0.0)
+                    ginf_fin = float(np.max(np.abs(np.where(~(at_lo_i | at_hi_i), g_p[si], 0.0))))
+                    ck_val = float(clarke_inf_p[si]) if np.isfinite(clarke_inf_p[si]) else None
+                    st_str, conv_b = classify_convergence_status(
+                        ginf_fin,
+                        r_prev.final_mu,
+                        ftol_met=bool(ftol_ok_p[si]),
+                        gtol=gtol,
+                        ftol_grad_cap=ftol_guard,
+                        polish_ran=True,
+                        polish_stalled=bool(stalled_p[si]),
+                        clarke_grad_inf=ck_val,
+                        clarke_kink_verified=bool(clarke_ok_p[si]),
+                        clarke_tol=clarke_tol,
+                        clarke_raw_grad_cap=clarke_cap,
+                    )
+                    if np.isfinite(ploss_p[si]) and (
+                        ploss_p[si] < r_prev.final_loss or conv_b
+                    ):
+                        results[tid] = BatchedTRLMResult(
+                            best_u=u_p[si].copy(),
+                            init_loss=r_prev.init_loss,
+                            final_loss=float(ploss_p[si]),
+                            init_data_loss=r_prev.init_data_loss,
+                            final_data_loss=float(dloss_p[si]),
+                            init_grad_inf_norm=r_prev.init_grad_inf_norm,
+                            final_grad_inf_norm=ginf_fin,
+                            final_step_norm=(
+                                float(last_sn_p[si])
+                                if int(add_acc[si]) > 0
+                                else r_prev.final_step_norm
+                            ),
+                            final_mu=r_prev.final_mu,
+                            last_gain_ratio=r_prev.last_gain_ratio,
+                            n_accepted=r_prev.n_accepted + int(add_acc[si]),
+                            n_rejected=r_prev.n_rejected,
+                            n_jac_evals=r_prev.n_jac_evals + int(add_jac[si]),
+                            n_res_evals=r_prev.n_res_evals + int(add_res[si]),
+                            converged=conv_b,
+                            status=st_str,
+                            wall_seconds=r_prev.wall_seconds,
+                            final_jacobian=j_p[si].copy(),
+                            final_residuals=r_p[si].copy(),
+                            clarke_grad_inf_norm=ck_val,
+                        )
+                        n_polished += 1
+                        if st_str == "converged_clarke_kink":
+                            n_clarke_certified += 1
+            polish_wall_s = round(float(time.perf_counter() - t_pol0), 2)
+
     stats = {
         "solver_mode": "batched_tr_lm",
         "pool_width": w,
@@ -1103,9 +1807,67 @@ def run_batched_tr_lm_pool(
         "jac_slot_duty_cycle": round(
             float(total_jac_slot_evals) / float(max(total_jac_batches * w, 1)), 4
         ),
+        "n_polished": n_polished,
+        "n_clarke_kink_certified": n_clarke_certified,
+        "polish_wall_s": polish_wall_s,
         "wall_s": round(float(time.perf_counter() - t0), 2),
     }
     return results, stats
+
+
+def run_cpu_audit(
+    audit_fn: Callable[..., Any],
+    *args: Any,
+    allow_float32: bool = False,
+    **kwargs: Any,
+) -> Any:
+    """Execute a post-hoc accounting or ledger audit on CPU when the CPU backend is enabled.
+
+    Use when: running eager Python/JAX accounting checks (such as balance-sheet verification)
+    on trajectories computed on GPU. Moving the audit tensors onto ``jax.devices('cpu')[0]``
+    avoids hundreds of tiny synchronous GPU kernel launches while falling back seamlessly when
+    ``JAX_PLATFORMS`` disables CPU.
+    """
+    require_float64(allow_float32=allow_float32)
+    plats = str(os.environ.get("JAX_PLATFORMS", "")).lower().replace(" ", "")
+    cpu_enabled = (plats == "") or ("cpu" in plats.split(","))
+    target_dev = jax.devices("cpu")[0] if cpu_enabled else jax.devices()[0]
+
+    def _move(tree: Any) -> Any:
+        return jax.tree.map(
+            lambda x: jax.device_put(jax.device_get(x), target_dev)
+            if isinstance(x, jax.Array)
+            else x,
+            tree,
+        )
+
+    with jax.default_device(target_dev):
+        args_c = tuple(_move(a) for a in args)
+        kwargs_c = {k: _move(v) for k, v in kwargs.items()}
+        return audit_fn(*args_c, **kwargs_c)
+
+
+def merge_shard_results(
+    shards: Sequence[Mapping[str, Any]],
+    *,
+    expected_keys: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards.
+
+    Rejects duplicate keys across shards and missing expected keys loudly so multi-GPU
+    campaigns never silently overwrite or drop a shard.
+    """
+    merged: dict[str, Any] = {}
+    for shard_idx, shard in enumerate(shards):
+        for key, val in shard.items():
+            if key in merged:
+                raise ValueError(f"Duplicate shard key {key!r} encountered in shard {shard_idx}.")
+            merged[key] = val
+    if expected_keys is not None:
+        missing = [k for k in expected_keys if k not in merged]
+        if missing:
+            raise ValueError(f"Missing expected shard keys: {missing}.")
+    return merged
 
 
 def run_batched_vmap_audit(
@@ -1147,8 +1909,15 @@ __all__ = [
     "BatchedTRLMKernels",
     "BatchedTRLMResult",
     "BatchedTRLMTask",
+    "ClarkeKinkProbeResult",
     "batched_tr_lm_linear_step",
     "build_batched_tr_lm_kernels",
+    "clarke_kink_bundle_probe",
+    "classify_convergence_status",
+    "merge_shard_results",
+    "projected_lbfgs_direction",
     "run_batched_tr_lm_pool",
     "run_batched_vmap_audit",
+    "run_cpu_audit",
+    "scan_jvp_jacobian",
 ]
