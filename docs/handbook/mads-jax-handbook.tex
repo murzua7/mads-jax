@@ -1,0 +1,365 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.3cm,headheight=24pt]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{ink}{HTML}{1B2430}
+\definecolor{slate}{HTML}{4A5568}
+\definecolor{accent}{HTML}{2B4C7E}
+\definecolor{tint}{HTML}{F4F7FA}
+\definecolor{rulecol}{HTML}{CBD5E0}
+\definecolor{warnbg}{HTML}{FDF6EC}
+\definecolor{warnbd}{HTML}{9A5B13}
+
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\captionsetup{
+  font=small,
+  labelfont={bf,color=ink},
+  textfont={color=ink},
+  skip=6pt
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{slate}\textit{How mads-jax Works: A Short Handbook}}
+\fancyhead[R]{\small\color{slate}\textit{Version 0.2.0-dev}}
+\fancyfoot[C]{\small\color{slate}\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{\hbox to\headwidth{\color{rulecol}\leaders\hrule height \headrulewidth\hfill}}
+
+\setlength{\parskip}{5pt}
+\setlength{\parindent}{0pt}
+
+\title{\vspace{-1.0cm}\textbf{\LARGE How mads-jax Works}\\[6pt]
+\large\color{slate} A Short Handbook on Ontology-Driven Multi-Agent Differentiable Simulation}
+\author{Matias Urz\'ua\\
+\small\color{slate} Based on the public \textit{mads-jax} repository (version 0.2.0-dev, commit \texttt{426c6c7})}
+\date{December 2026}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{plain}
+
+\begin{abstract}
+Multi-agent differentiable simulators (MADS) represent economies, epidemics, and physical populations as interacting heterogeneous agents whose discrete-time dynamics admit exact derivatives for gradient-based calibration. In ordinary simulation code, however, accounting identities, dated institutional rules, and speculative behavioural guesses sit side by side as mutable statements. When a forecast fails, nothing in the program distinguishes a leaking balance sheet from a wrong behavioural rule. We built the open-source Python package mads-jax on Google's JAX array-computing library to enforce that separation across 60 source modules (14,637 lines of code) organised in 15 strictly ordered dependency layers with zero upward imports. Every model follows five fixed stages. A modeller declares a typed ontology separating constitutive identities from dated institutions and testable behavioural hypotheses, attaches pure transition functions checked once on abstract array shapes against that declaration, and advances the state through a double-entry accounting ledger in 64-bit floating-point precision. Continuous and discrete parameters are then fitted through hybrid gradient and gradient-free optimisation, and the finished model is evaluated by a six-criterion class audit alongside a four-layer conserving compiler that refuses execution unless structure, conservation, and gradient checks pass. Across 30 named smooth stand-ins for discrete decisions and three complete reference models, mads-jax enforces structural accounting to 64-bit machine rounding while keeping external empirical validation strictly separate from compile-time verification.
+\end{abstract}
+
+\section{Architecture and the Five-Step Workflow}
+
+Consider why an unconstrained simulation script tends to fail scientific scrutiny. In an ordinary multi-agent codebase, an accounting balance sheet, a statutory tax bracket, a stylised empirical regularity, and a speculative behavioural rule all sit side by side as mutable Python statements. When the simulator misses a held-out forecast, nothing in the program tells the modeller whether a balance sheet silently leaked value, whether a policy rule ran outside the years it was in force, or whether a behavioural parameter simply drifted along an unidentifiable direction. That an economic or physical conservation law must hold at every step is a necessary condition of the domain, whereas the functional form by which agents respond to prices or contacts is contingent and open to revision. Separating those categories before writing numerical code therefore turns the compiler into an instrument of scientific discipline.
+
+We structure every mads-jax simulator around five sequential stages that enforce this separation. The modeller first writes a typed ontology stating what the simulated world contains and how certain each statement is. Next, the modeller implements behavioural rules against that declaration, advances the state through a double-entry accounting ledger, calibrates parameters against data, and subjects the compiled model to structural and empirical audits. Importing the top-level package loads only the version string, exception hierarchy, and 64-bit precision policy, so JAX itself remains unloaded until a numerical layer is called. Distributed under the Apache 2.0 licence for Python 3.12 and 3.13, the package depends on four runtime libraries (JAX for array compilation, NumPy for host arrays, Optax for gradient optimisation, and a plain-text TOML configuration writer) and enforces a one-way architectural hierarchy across 15 dependency layers verified by automated static import analysis.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.36cm and 0.40cm,
+  stage/.style={
+    rectangle, rounded corners=3pt, draw=accent, line width=0.8pt,
+    fill=tint, minimum width=2.48cm, minimum height=1.05cm,
+    align=center, font=\small\color{ink}
+  },
+  arr/.style={-Stealth, thick, color=accent},
+  ret/.style={-Stealth, thick, dashed, color=warnbd}
+]
+  \node[stage] (s1) {\textbf{1. Ontology}\\{\scriptsize Tiers 0--3, checks}};
+  \node[stage, right=of s1] (s2) {\textbf{2. Model}\\{\scriptsize Shape-checked phases}};
+  \node[stage, right=of s2] (s3) {\textbf{3. Simulate}\\{\scriptsize Time loop + ledger}};
+  \node[stage, right=of s3] (s4) {\textbf{4. Fit}\\{\scriptsize Hybrid + trust-region}};
+  \node[stage, right=of s4] (s5) {\textbf{5. Audit}\\{\scriptsize Class + 4-layer check}};
+
+  \draw[arr] (s1) -- (s2);
+  \draw[arr] (s2) -- (s3);
+  \draw[arr] (s3) -- (s4);
+  \draw[arr] (s4) -- (s5);
+  \draw[ret] (s5.south) -- ++(0,-0.45) -| node[pos=0.25, below, font=\scriptsize\color{warnbd}] {identifiability, causal checks, and coverage findings return to the ontology} (s1.south);
+\end{tikzpicture}
+\caption{The five-stage mads-jax workflow. Structural declarations across certainty Tiers 0 through 3 precede implementation, double-entry booking governs every step of the compiled time loop, calibration pairs hybrid search with batched trust-region least squares, and six-criterion class audits plus four-layer verification return identifiability, causal, and completeness findings to the ontology.}
+\label{fig:workflow}
+\end{figure}
+
+Figure~\ref{fig:workflow} maps this closed epistemic loop, and Table~\ref{tab:layers} lists all 15 dependency layers from lowest to highest. A module may import at load time only from its own layer or from layers strictly below it. Because the ontology layer sits below every JAX-dependent subpackage, an ontology can be authored, checked, hashed, and serialised in pure Python without initialising an accelerator runtime. Every higher layer builds on that fixed contract. The state layout derives array shapes from the ontology, the ledger compiles double-entry posting templates from declared flows, the model builder traces each behavioural rule once against declared reads and writes, and the verifier and conserving compiler sit at the top to certify compiled simulators before external empirical scoring.
+
+\begin{table}[t]
+\centering
+\caption{The 15 strictly ordered dependency layers of mads-jax, from lowest to highest, measured on version 0.2.0-dev. Static import analysis verifies zero upward module-level imports across all 60 source files (14,637 lines total).}
+\label{tab:layers}
+\small
+\begin{tabularx}{\textwidth}{@{}rllrrY@{}}
+\toprule
+Rank & Layer & Subpackage & Files & Lines & Primary responsibility \\
+\midrule
+1 & Version & \texttt{\_version} & 1 & 3 & Package version string with zero internal imports \\
+2 & Errors & \texttt{\_errors} & 1 & 30 & Structured exception hierarchy for ontology, build, ledger, and precision errors \\
+3 & Precision & \texttt{\_precision} & 1 & 52 & Explicit 64-bit floating-point policy without import-time side effects \\
+4 & Ontology & \texttt{ontology} & 7 & 2,473 & Four-tier domain declarations, static checks, TOML serialisation, goal ontologies \\
+5 & Layout & \texttt{core} & 2 & 230 & Fixed-capacity nested state arrays, activity masks, and index validation \\
+6 & Smoothing & \texttt{smooth} & 10 & 1,366 & 30 named smooth stand-ins, exact mode, bias catalogue, gradient stops, and guards \\
+7 & Ledger & \texttt{ledger} & 5 & 468 & Compiled double-entry templates, functional posting, rounding tolerances \\
+8 & Relations & \texttt{relations} & 2 & 137 & Typed edge operators for message passing, aggregation, and routing \\
+9 & Model & \texttt{model} & 4 & 1,283 & Trace-checked phase builder, parameter transforms, dependency analysis \\
+10 & Simulation & \texttt{simulate} & 2 & 339 & Compiled time-stepping loop, lagged observations, institution date checks \\
+11 & Inference & \texttt{inference} & 5 & 2,920 & Gradient-free search, hybrid updates, batched trust-region solver, diagnostics \\
+12 & Audit & \texttt{audit} & 5 & 1,465 & Six-criterion class table, identifiability, causal claims, validation \\
+13 & Verifier & \texttt{verifier} & 11 & 3,446 & Four-layer strict verification stack and epistemic certificates \\
+14 & Compiler & \texttt{compiler} & 3 & 397 & Declarative compiler checking verification Layers 1 through 3 before execution \\
+15 & Surface & \texttt{\_\_init\_\_} & 1 & 28 & Lightweight top-level exports deferring JAX loading until needed \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Precision discipline begins at layer 3 and never relaxes silently. JAX defaults to 32-bit floating-point numbers unless configured otherwise, yet double-entry conservation checks and finite-difference gradient checks require 64-bit precision to separate genuine accounting drift from rounding noise. Rather than mutating global JAX state on import, we require callers to enable 64-bit arithmetic explicitly before building, simulating, or solving a model. If 32-bit mode remains active without an explicit override, the entry point raises a precision error at once.
+
+\section{The Typed Ontology and Tiers of Certainty}
+
+Suppose a policy model embeds an unverified elasticity alongside an accounting identity and a temporary pandemic decree, with no record of which assumption can be tuned and when the decree expired. Any later revision treats all three as equally malleable, so empirical failure teaches the modeller nothing about where the theory broke. Every mads-jax simulator therefore begins as a pure-Python ontology that enumerates the domain's agent types, quantities, interaction relations, flows, dated institutions, empirical regularities, causal claims, and behavioural mechanisms, tagging each tiered entry with both a certainty tier and an evidence credential. Before a single array is allocated, a finite static check inspects every rule and refuses inconsistent tiers, unbalanced transfer coefficients, orphaned stocks that no flow moves, or signals that no mechanism writes. The validated ontology serialises deterministically to plain-text TOML and carries a SHA-256 digest recorded inside every model compiled from it.
+
+The epistemic foundation of the package pairs four certainty tiers with a four-rank credential ladder, detailed in Table~\ref{tab:tiers}. The tiers separate domain necessity from empirical contingency. Tier 0 holds constitutive necessities true by definition of the domain, such as double-entry financial balance sheets, conserved disease compartments, or mutually exclusive choice simplexes. Tier 1 holds documented institutional facts, separated across enacted rules with validity dates, measured constants with finite uncertainty intervals, and dated external inputs. Tier 2 holds cross-regime empirical regularities held out of the training objective by default as validation targets, while Tier 3 holds contingent behavioural hypotheses that calibration may adjust or swap among competing functional forms.
+
+\begin{table}[htbp]
+\centering
+\caption{The four ontological tiers enforced statically by mads-jax before model construction. Credential rank 1 denotes a constitutive proof, rank 2 institutional documentation, rank 3 cross-regime invariance, and rank 4 within-sample fit. Every credential of rank 2 to 4 requires a non-empty documentary source.}
+\label{tab:tiers}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}c>{\raggedright\arraybackslash}p{2.0cm}>{\raggedright\arraybackslash}p{2.2cm}>{\raggedright\arraybackslash}p{2.8cm}Y@{}}
+\toprule
+Tier & Allowed rank & Default placement & Role in simulation & Static enforcement rule \\
+\midrule
+0 & Rank 1 & Hard constraint & Enforced exactly at every step & Refuses credentials weaker than rank 1 and unbalanced transfer coefficients \\
+1 & Rank 1 or 2 & Dated rule & Fixed parameter or time-series input & Requires ISO 8601 start date (optional end $\ge$ start), regime label, and finite bounds on measured constants \\
+2 & Rank 1 to 3 (regularities) & Validation target & Held out of training loss by default & Refuses rank 4 on regularities; using a Tier-2 rule as a mechanism requires an ontology-register ID \\
+3 & Rank 1 to 4 & Swappable closure & Adjusted by gradient or discrete search & Every mechanism (Tier 2 or 3) requires generative process ($\ge 200$ chars) and consequences ($\ge 100$ chars) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Two static rules turn these tiers from commentary into hard barriers. First, the checker refuses rank-4 within-sample fits on hard constraints, dated institutions, and empirical regularities, and refuses any behavioural mechanism placed at Tier 0 or Tier 1. Second, every behavioural mechanism at Tier 2 or Tier 3 must state its generative process in at least 200 characters and its observable consequences in at least 100 characters, so the author writes a falsifiable hypothesis before coding its formula. Claims and observations carry credentials without requiring mechanism prose.
+
+Because research simulators evolve across successive versions rather than arriving complete on day one, the ontology layer also supplies pure-Python goal ontologies and coverage inventories. A goal ontology specifies a finite, versioned target domain with an explicit outside-scope boundary, positive element weights, and an acyclic dependency graph. Each target element may optionally record a nesting rule alongside pre-registered predicted and rival misfit signatures. Each model version then supplies a complete coverage inventory classifying every target element as implemented with unit credit, simplified with strictly partial credit, or absent with zero credit alongside a stated reason, while blocking any implemented element whose dependency remains absent. Sensitivity-weighted goal coverage is computed deterministically and checked monotonically across revisions, refusing coverage regressions or dropped elements unless an explicit owner ruling identifier authorises the change. A companion verifier diagnostic compares observed residuals against those optional predicted and rival signatures to separate expected missing-element shortfalls from rival-confounded misfits and implementation errors.
+
+\section{State Layout, Networks, and Double-Entry Accounting}
+
+Consider a firm that exits a simulated market in the middle of a run. If its wage or supplier payments stop while its counterparties keep receiving their usual inflows, the simulator quietly creates money out of nothing and no downstream calibration can repair the distortion. That aggregate stocks move only through balanced transfers is a necessary structural condition, whereas whether an interaction link is observed in survey data, reconstructed as a sampled ensemble, or pooled into an all-to-all market is an epistemic fact about what the modeller actually knows. Once an ontology passes static inspection, mads-jax therefore fixes the array layout of every agent population and relation at build time, tracks live agent and edge slots through binary activity masks, and routes every conserved transfer through a functional double-entry ledger.
+
+Agent quantities divide into stocks, which change only through declared ledger flows, and signals such as posted prices or wages, which a designated mechanism may overwrite directly. Every stock declares its conservation regime, acting as the asset or liability side of a financial instrument, as a member of a conserved group such as susceptible, infected, and recovered individuals, or explicitly as an unconserved stock such as physical inventory created by production and consumed by sales. Before any simulation runs, the static checker verifies balance directly from the declared flow coefficients. For every transfer touching a financial instrument, asset coefficients must match liability coefficients within a scaled relative tolerance of $10^{-12}\max(1, \sum_k |c_k|)$, and for every conserved group, member coefficients must sum to zero within the same tolerance. Boundary flows across external sectors are exempt from conservation, whereas revaluations are exempt only from financial-instrument balance and are still refused if they alter a conserved group.
+
+Typed relations link a source agent type to a destination agent type and require the modeller to state where interaction weights come from. Provenance falls into six categories, namely observed from data, reconstructed as a sampled ensemble, learned as Tier-3 parameters, evolving as dynamic state, assumed by a stated deterministic or seeded rule, or pooled as an all-to-all mean-field market with no stored edge list. Stored relations expose fixed edge-slot arrays holding source indices, destination indices, weights, and activity masks. Compiled message-passing operators push values from sources to destinations, pull values back, compute strength-weighted means with guarded zero-degree denominators, aggregate raw ledger flows, and allocate outgoing logit shares within each source agent's active neighbourhood.
+
+Functional posting keeps accounting compatible with compiled vectorisation and automatic differentiation because the ledger returns the next state without mutating inputs. Alive masks filter every posting so that an inactive edge or a departed agent can neither pay nor receive. On pooled mean-field relations, behavioural functions return separate margin arrays for payers and payees, and the ledger scales each live side by the live share of the opposite side's gross volume. A departing agent therefore shrinks the market symmetrically rather than creating or destroying money. At every step, the simulation runner records each conserved total $T$, while post-hoc ledger residual checks and Layer 2 verification compare its drift against the double-precision recursive-summation bound
+\begin{equation}
+  |\Delta T| \le 4 \, \max(n, 1) \, u \, (M_0 + M_1), \qquad u = 2^{-53},
+  \label{eq:rounding}
+\end{equation}
+where $n$ is the number of summed array elements, $u = 2^{-53}$ is half the 64-bit IEEE 754 floating-point machine epsilon ($\varepsilon = 2^{-52}$), and $M_0$ and $M_1$ are the sums of absolute magnitudes before and after the step. The factor of 4 covers the four sums entering a difference of two conserved totals, yielding a tolerance roughly nine orders of magnitude tighter than a conventional $10^{-6}$ relative check.
+
+\section{The Trace-Checked Model Builder and Forward Simulation}
+
+Even a well-written ontology fails if the transition code silently bypasses it. A developer who reads an undeclared state array, hard-codes an undocumented constant inside a behavioural rule, or mutates a stock directly instead of posting a flow breaks the contract between specification and program. To prevent that drift, the model builder attaches one pure Python function to each behavioural closure, meaning each specific functional rule implementing a mechanism, traces every function once on abstract array shapes, and refuses any mismatch against the ontology. Once built, the simulation runner executes the compiled mechanisms in declaration order inside a fused time-stepping loop, posting flows through the ledger after each phase and recording observations, aggregates, conserved totals, flow journals, and any balances stranded on exiting agents.
+
+The build-time trace inspects JAX's intermediate program graph as a structural sandbox. Each closure receives only a read view restricted to its declared paths and a parameter view restricted to its own mechanism parameters and global stand-in temperatures. Reading an undeclared stock, returning an unowned flow, writing directly to a stock, emitting an array of the wrong shape, embedding hidden array constants, or invoking host callbacks all halt construction with a build error. Timing dependencies face the same static scrutiny. Published observations and aggregates are computed once at the end of each step, so every closure reading them receives the previous step's value. Signals, by contrast, are written immediately when their owning mechanism runs. A later mechanism sees the current step's value, whereas an earlier mechanism or the writer itself sees the previous step's value and must declare that lagged read explicitly.
+
+\begin{figure}[!t]
+\centering
+\begin{minipage}{0.96\textwidth}
+\rule{\textwidth}{0.6pt}
+\vspace{-4pt}
+{\small\begin{verbatim}
+import jax, jax.numpy as jnp, mads_jax
+from mads_jax.model import Model
+from mads_jax.simulate import simulate
+from mads_jax.audit import audit
+
+mads_jax.enable_float64()           # explicit 64-bit mode before build
+m = Model(onto)                     # onto passed onto.check()
+m.param("beta", 0.3, "positive", mechanism="transmission")
+m.param("gamma", 0.1, "unit", mechanism="recovery")
+
+@m.implements("transmission", reads=("people.s", "people.i", "rel.household"))
+def infect(q, p):
+    contacts = q.rel.household.push(q.people.i)
+    return {"infection": (1.0 - jnp.exp(-p.beta * contacts)) * q.people.s}
+
+@m.implements("recovery", reads=("people.i",))
+def recover(q, p):
+    return {"recovering": p.gamma * q.people.i}
+
+m.observe("prevalence", lambda q: jnp.mean(q.people.i))
+model = m.build()                   # traces once; refuses undeclared I/O
+final, traj = simulate(model, model.init_params(), state, statics,
+                       steps=30, key=jax.random.key(0))
+print(audit(model).table_row())
+\end{verbatim}}
+\vspace{-6pt}
+\rule{\textwidth}{0.6pt}
+\end{minipage}
+\caption{Minimal 30-step household-contact epidemic model illustrating declaration, shape-checked build, simulation, and class audit, adapted from the package's tested introductory walkthrough. Transition functions return flows that update susceptible (\texttt{s}) and infected (\texttt{i}) stocks exclusively through the compiled double-entry ledger, given a pre-checked ontology (\texttt{onto}) and initial arrays (\texttt{state}, \texttt{statics}).}
+\label{fig:code}
+\end{figure}
+
+Parameters carry typed specifications that separate trainable behavioural rates from fixed structural values. Only parameters attached to Tier-3 mechanisms train by gradient. Institutional parameters and smooth stand-in temperatures remain held unless temperature training is explicitly unlocked, which the class audit flags as a departure. During gradient optimisation, continuous parameters move in unconstrained raw coordinates and map smoothly back to their domains. Positive parameters train on their natural logarithm and map back through the exponential, unit-interval parameters train on their logit and map back through the logistic sigmoid, bounded-interval parameters train on the logit of their normalised position and map back through an affine-scaled sigmoid, and real parameters train directly. Discrete choices among competing closures or integer settings split cleanly into a separate search set.
+
+Figure~\ref{fig:code} shows how concise model code stays once accounting and static checking move into the framework. During simulation, the time-stepping runner enforces three runtime safeguards. First, any model reading a Tier-1 institution must supply one ISO 8601 calendar date per step, and the runner refuses any date outside the institution's declared validity period. Second, stochastic transitions draw deterministic keys folded by step index plus an optional offset, so a sub-horizon continuation reproduces the exact random stream of a longer trajectory. Third, long-horizon differentiation supports gradient checkpointing to trade compute for memory alongside truncated reverse-mode windows that cut backward gradients every $k$ steps while never cutting step zero, keeping sensitivity to the opening state intact across the first block.
+
+\section{Smooth Stand-Ins for Discrete Decisions}
+
+Discrete decisions such as rationing scarce supply, triggering a threshold, choosing among suppliers, or rounding a headcount have zero or undefined derivatives almost everywhere, blocking gradient-based calibration. To keep every step differentiable without hiding numerical approximations, mads-jax provides 30 named smooth stand-ins spanning 12 catalogue families, each controlled by a sharpness parameter (a temperature $\tau > 0$ for 29 stand-ins, and an inverse sharpness exponent $p > 0$ for the power minimum) and paired with a machine-readable catalogue of its exact counterpart, approximation side, support behaviour, and bias at the kink.
+
+Replacing a sharp decision with a smooth approximation introduces an unavoidable tension between exactness away from the kink and gradient signal far from the threshold. A smooth floor built from softplus remains strictly positive and supplies a live gradient everywhere, yet it introduces a persistent upward bias of $\tau \ln 2$ at zero that can accumulate across time steps. A compact quadratic blend eliminates bias outside $[-\tau, \tau]$, yet its gradient vanishes identically below $-\tau$, leaving an optimiser blind whenever initial parameters place agents deep in the inactive region. In economic and physical models, which side of the exact bound a stand-in stays on is often a necessary structural constraint rather than a numerical detail. A smooth minimum capping sales by inventory must never exceed available stock, whereas a smooth step modelling a binary uptake probability must remain inside the unit interval.
+
+\begin{table}[t]
+\centering
+\caption{The 12 catalogue families covering all 30 smooth stand-ins in mads-jax. \textit{Side kept} reports which side of the sharp rule the smooth function stays on, \textit{Compact?} counts stand-ins whose error vanishes outside a finite interval around the kink, and the rightmost column reports kink bias ($\text{smooth} - \text{exact}$) evaluated at unit temperature ($\tau = 1$).}
+\label{tab:standins}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}lrlccY@{}}
+\toprule
+Family & Count & Exact counterpart & Side kept & Compact? & Kink bias ($\tau=1$) \\
+\midrule
+Step & 6 & Indicator $x \ge c$ & Inside & 2 of 6 & $-0.5$ \\
+Floor & 4 & $\max(x, 0)$ & Above (3), either (1) & 1 of 4 & $0$, $0.25$, $0.6931$, $1$ \\
+Minimum & 4 & $\min(a, b)$ or axis min & Below & 1 of 4 & $-0.25$, $-0.6931$, input-/axis-dep. \\
+Choice & 4 & One-hot argmax & Inside & 1 of 4 & Input-dep.\ (simplex shares) \\
+Maximum & 3 & $\max(a, b)$ or axis max & Above & 1 of 3 & $0.25$, $0.6931$, axis-dep. \\
+Magnitude & 2 & $|x|$ & Below (1), above (1) & 0 of 2 & $0$ (log-cosh), $1$ (pseudo-Huber) \\
+Order & 2 & Rank and sort & Either & 0 of 2 & Input-dep.\ (relaxed perm.) \\
+Bound & 1 & Clip to $[\ell, h]$ & Inside & 0 of 1 & $\approx 0.6931$ inward (wide bounds) \\
+Rationing & 1 & Proportional fill rate & Below & 0 of 1 & Fill bias $-0.5$ at ratio 1 \\
+Round & 1 & Nearest integer & Either & 0 of 1 & $-0.5$ at half-integer \\
+Schedule & 1 & Piecewise brackets & Either & 0 of 1 & $\approx 0.6931\,\Delta\text{slope}$ (isolated knots) \\
+Sign & 1 & $\operatorname{sign}(x)$ & Inside & 0 of 1 & $0$ \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:standins} summarises all 12 families. Every stand-in wraps its computation inside a uniquely named compiled call carrying both its kind and a user-chosen site identifier. Three companion markers account for the remaining departures from plain smooth arithmetic. One marks a value kept intentionally discrete with zero gradient, one declares an intentional gradient stop, and one marks a purely numerical guard such as protecting division by a zero degree count. Because every marker carries an explicit reason and appears by name in the compiled program graph, the audit distinguishes deliberate smoothings from accidental discrete switches.
+
+Every stand-in also supports an exact-value context in which the forward pass evaluates the sharp discrete rule while the backward pass retains the smooth derivative via a custom Jacobian-vector rule. Because this straight-through combination is not the derivative of the exact forward function, we document explicitly that finite-difference gradient checks are valid in smooth mode only. Separate compiled programs are cached for smooth and exact modes so the two never mix silently.
+
+\section{Hybrid Calibration and Exact 64-Bit Batched Optimisation}
+
+Many real multi-agent models mix continuous rates that respond well to automatic differentiation with discrete choices, integer lags, or noisy parameters that cannot be differentiated reliably. The inference layer therefore provides two complementary calibration engines. The first is a hybrid update loop that trains continuous parameters by gradient and discrete or non-differentiable parameters by gradient-free search in one joint iteration, compiling both halves on device for all four JAX strategies while running covariance-matrix ask and tell on the host processor in NumPy. The second is a device-resident batched trust-region Levenberg-Marquardt solver built for high-throughput exact 64-bit least-squares calibration across many independent starts, cross-validation folds, or economies.
+
+The gradient-free half implements five strategies behind one uniform ask-tell interface, namely antithetic Gaussian evolution strategies with optional surrogate-gradient guidance, low-rank matrix evolution strategies for high-dimensional neural weights, host-side covariance matrix adaptation implementing Hansen's standard defaults verbatim (regression-tested against a pinned quadratic reference trajectory within relative tolerance $10^{-10}$ across machines, and excluded from the compiled Levenberg-Marquardt hybrid update), categorical search over competing closures, and integer search over bounded ranges. In each hybrid iteration, the search strategy proposes a population of candidate discrete settings, vectorised evaluation computes losses and continuous gradients in parallel, the continuous optimiser descends the population-averaged gradient, and the search strategy updates on ranked fitness values. Because that averaged gradient descends the expected loss over the search distribution rather than the loss at the single best discrete choice, each iteration tracks the loss at the search mean and supplies a dedicated Levenberg-Marquardt refinement once discrete selection settles. Two diagnostics bridge the two halves. A multi-scale slope comparison curve tests smooth reverse-mode gradients against Gaussian-smoothed exact-mode estimates across perturbation scales, and a zero-gradient attribution pass inspects the compiled program graph to separate parameters blocked by a declared cut or discrete site from parameters that are structurally disconnected.
+
+For large-scale continuous calibration, the batched trust-region solver minimises box-constrained penalised nonlinear least squares across an arbitrary queue of independent tasks on a fixed-width accelerator batch:
+\begin{equation}
+  \min_{u \in [-B, B]^D} \; \frac{1}{2}\|r(u)\|_2^2
+  + \frac{1}{2}\sum_{j=1}^{D} p_j \, u_j^2
+  + \frac{1}{2}\sum_{j=1}^{D} a_j \, (u_j - \bar{u}_j)^2,
+  \label{eq:trlm}
+\end{equation}
+where $r(u)$ is the residual vector, $B$ is the coordinate box bound (default $3.0$), $p_j$ is a diagonal Gaussian prior precision, and $a_j$ anchors coordinates toward a prior mean $\bar{u}_j$.
+
+Running this solver at scale without relaxing 64-bit exactness runs into two concrete accelerator traps. Monolithic device loops stall whenever easy tasks finish before hard ones, and triple-nested vectorised differentiation silently corrupts graphics processing unit (GPU) Jacobians in recent JAX and XLA compiler releases. We avoid both traps by executing all Phase 1 linear algebra (Gauss-Newton normal equations, active-set box projection, clipped Nielsen damping, Armijo acceptance, and Cauchy backtracking) inside small flat compiled kernels that refill finished slots dynamically by piggybacking new initial residual and Jacobian evaluations onto active batches. Inside nested vectorised workloads, exact Jacobians come from a sequential scan over forward-mode directional derivatives rather than triple-nested vectorisation. That scan preserves finite reverse-mode gradients and propagates non-finite values loudly instead of silently returning bad numbers.
+
+Two further mechanisms handle non-smooth geometry and multi-GPU scale. Tasks that exit Phase 1 unconverged (stalled or hitting the step limit) automatically enter a host-coordinated Phase 2 polish that reuses the already compiled batched residual and Jacobian kernels for projected quasi-Newton steps. On the box-free coordinates, those steps precondition by the regularised inverse Gauss-Newton Hessian $H_0 = (H_{\mathrm{GN},\text{free}} + 10^{-6}\operatorname{diag}(H_{\mathrm{GN},\text{free}}))^{-1}$, where $H_{\mathrm{GN}} = J^\top J + P$ and $P = \operatorname{diag}(p + a)$ combines the prior and anchor precisions from Equation~\eqref{eq:trlm}, falling back to diagonal scaling on singularity. Whenever a Phase 2 step stalls across a piecewise-linear kink, a two-point Wolfe bundle test computes the minimum-Euclidean-norm convex combination $\bar{g}$ of left and right box-free gradients. The solver either escapes along the kink valley or certifies Clarke stationarity in the infinity norm ($\|\bar{g}\|_\infty < 10^{-4}$ under a raw gradient cap of $2\times 10^{-2}$) while keeping raw one-sided gradient norms visible. Finally, post-hoc accounting audits run fixed-width compiled trajectory rollouts on the accelerator while pinning eager balance-sheet checks to the host central processing unit (CPU), and multi-GPU runs scale via independent operating-system processes joined by a strict shard merger that refuses duplicate or missing keys.
+
+\section{The Model-Class Audit and the Four-Layer Compiler}
+
+Before a calibrated simulator can support scientific claims, we separate two questions that empirical modelling studies frequently conflate. Verification asks whether the implemented program faithfully obeys its own structural and mathematical specification, whereas validation asks whether its predictions withstand held-out data and auxiliary-assumption perturbations. Two high-level subsystems enforce this boundary. The model-class audit scores any built model against six formal criteria, and the four-layer conserving compiler refuses to emit an executable simulator unless structural, conservation, and gradient checks all pass.
+
+The model-class audit evaluates six criteria labelled C0 through C5, marking each as satisfied ($\bullet$), partial ($\circ$), or absent ($-$). Rather than treating differentiability as a binary slogan, C0 traces every compiled phase graph along paths reachable from trained parameters. Unnamed discrete switches such as rounding, sorting, branches on simulated states, or bare gradient stops make C0 absent, whereas continuous raw kinks such as maxima, minima, or clamps are listed without lowering the mark, and parameter-independent exogenous schedules are separated from trained paths. Decisions kept discrete on purpose through named discrete sites, or smooth models with no discrete decision to smooth, earn a partial mark on C0, while at least one named stand-in with no unnamed switches or kept discrete sites earns satisfaction. Turning to topology and feedback, C1 and C2 require multiple agent types and multiple relations with stored network structure, listing pooled all-to-all markets separately as mean-field markets rather than counting them toward C2, while C3 requires closed micro-to-macro feedback in which at least one mechanism reads a published observation or aggregate computed at the end of the previous step.
+
+Criteria C4 and C5 audit epistemic discipline. Criterion C4 reflects Tier-0 structure held by construction and reaches satisfaction once at least one held-out Tier-2 regularity links to an implemented observation, remaining partial when no held-out regularity is linked even in non-conserved ontologies, and reporting numerical discrepancies when a trajectory is supplied. Criterion C5 confirms that only Tier-3 parameters train, dropping to partial if smooth stand-in temperatures are unlocked. A model earns the verdict MADS when all six criteria are satisfied, partial instance when none is absent, and not a MADS otherwise. Companion audit tools measure local parameter identifiability from the singular values of the output Jacobian (scaled by parameter box width when supplied, counting directions exceeding one-tenth of the largest singular value) and verify declared causal claims along simulated trajectories in both smooth forward mode and exact central finite-difference mode on shared random draws.
+
+\begin{table}[t]
+\centering
+\caption{Automatic model-class audit marks for the three complete reference models shipped in mads-jax. Criteria test differentiable trained paths (C0), multiple agent types (C1), multiple stored networks (C2), lagged micro-to-macro feedback (C3), enforced constitutive invariants with linked held-out regularities (C4), and parameter training restricted to behavioural hypotheses (C5). Filled circles mark satisfaction, open circles mark partial satisfaction, and dashes mark absence; a full multi-agent differentiable simulator satisfies all six criteria, a partial instance has no dashes, and the epidemic row reflects its default threshold rule or search over alternative rules.}
+\label{tab:examples}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.4cm}ccccccYl@{}}
+\toprule
+Reference model & C0 & C1 & C2 & C3 & C4 & C5 & Structural features demonstrated & Verdict \\
+\midrule
+Small stock-flow consistent economy & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & $\bullet$ & 40 households, 8 firms, 2 banks; double-entry deposits and bilateral loans; lagged mean price; rationing & MADS \\
+Typed-contact epidemic & $\bullet$ & $-$ & $\bullet$ & $-$ & $\bullet$ & $\bullet$ & 1 agent type, 2 contact networks, dated 2020 stay-at-home institution, search over closures, target regularity & Not a MADS \\
+Opinion dynamics & $\bullet$ & $-$ & $-$ & $-$ & $\circ$ & $\bullet$ & 1 agent type, 1 relation, no conserved stocks, smooth distance and bounded-confidence threshold & Not a MADS \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:examples} displays the audit rows of the three bundled reference models. Only the small stock-flow consistent economy satisfies all six criteria, while the epidemic and opinion models show that the package supports simpler agent-based systems transparently without overclaiming class membership.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.38cm and 0.30cm,
+  check/.style={
+    rectangle, rounded corners=3pt, draw=accent, line width=0.8pt,
+    fill=tint, minimum width=2.66cm, minimum height=1.22cm,
+    align=center, font=\footnotesize\color{ink}
+  },
+  val/.style={
+    rectangle, rounded corners=3pt, draw=warnbd, line width=0.8pt,
+    fill=warnbg, minimum width=2.92cm, minimum height=1.22cm,
+    align=center, font=\footnotesize\color{ink}
+  },
+  arr/.style={-Stealth, thick, color=accent}
+]
+  \node[check] (l1) {\textbf{Layer 1: Structure}\\{\scriptsize Ontology checks, 3-kind}\\{\scriptsize Tier 1, Tier 3 bounds}};
+  \node[check, right=of l1] (l2) {\textbf{Layer 2: Tier 0}\\{\scriptsize Static flow balance,}\\{\scriptsize 8-draw 64-bit $\le 10^{-12}$}};
+  \node[check, right=of l2] (l3) {\textbf{Layer 3: Gradients}\\{\scriptsize Fine + 3-scale macro,}\\{\scriptsize compile + branch checks}};
+  \node[val, right=0.72cm of l3] (l4) {\textbf{Layer 4: Validation}\\{\scriptsize Held-out error, Tier 2,}\\{\scriptsize Tier-1 swaps, JSON cert.}};
+
+  \draw[arr] (l1) -- (l2);
+  \draw[arr] (l2) -- (l3);
+  \draw[arr, color=warnbd] (l3) -- (l4);
+
+  \begin{scope}[on background layer]
+    \node[draw=accent, dashed, rounded corners=4pt, inner sep=6pt, fit=(l1)(l2)(l3),
+          label={[font=\scriptsize\bfseries\color{accent}]above:Compile-time strict verification (Conserving Compiler)}] {};
+    \node[draw=warnbd, dashed, rounded corners=4pt, inner sep=6pt, fit=(l4),
+          label={[font=\scriptsize\bfseries\color{warnbd}]above:External empirical validation}] {};
+  \end{scope}
+\end{tikzpicture}
+\caption{The four-layer verification architecture. Layers 1 through 3 block simulator compilation until ontology structure, 64-bit conservation ($\le 10^{-12}$ across 8 draws), and two-scale finite-difference plus branch gradient checks pass. Layer 4 then runs external empirical validation on held-out root-mean-square error, held-out cross-regime regularities, and auxiliary-assumption swaps across institutional uncertainty bounds, emitting a deterministic JSON epistemic certificate.}
+\label{fig:verifier}
+\end{figure}
+
+Figure~\ref{fig:verifier} illustrates how the conserving compiler orchestrates all four verification layers without silent fallback, and Table~\ref{tab:verifier} records the default numerical tolerances enforced at each layer. Layer 1 checks ontology validity, enforces the three-way Tier-1 split into enacted rules, measured constants with uncertainty bounds, and dated inputs, and verifies that every Tier-3 mechanism declares its joining rule, idealisations, parameter channel, and finite acceptance box with zero overlap against Tier-1 names. Layer 2 confirms static transfer balance and evaluates conserved residuals (plus positivity whenever an optional non-negativity map is supplied) across 8 deterministic 64-bit draws consisting of the base point and 7 uniform draws inset 5\% inside each acceptance box. Layer 3 audits reverse-mode gradients against fine finite differences (requiring zero active sign flips) and a three-scale domain-clamped macro decay test at $(h, h/2, h/10)$ that exposes dead hard-step thresholds and wrong-sign straight-through surrogates without falsely rejecting smooth stationary minima, alongside compiled vectorisation parity, finite boundary, zero, and discarded-branch gradients, exact-rule restoration discrepancies, and branch activation counts. Above 200 scalar parameters or on array-valued neural closures, Layer 3 switches automatically to 64 random directional rays so evaluation cost drops from linear $O(P)$ sweeps to dimension-independent $O(K)$, noting that exact-rule restoration and branch-activation checks run in scalar coordinate mode only.
+
+\begin{table}[htbp]
+\centering
+\caption{Default numerical thresholds enforced across the four verification layers of mads-jax.}
+\label{tab:verifier}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}c>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{4.3cm}Y@{}}
+\toprule
+Layer & Check category & Default threshold & What the check blocks \\
+\midrule
+1 & Tier and schema structure & Zero errors, zero Tier-1/3 overlap & Missing dates, missing uncertainty bounds, unbounded Tier-3 boxes \\
+2 & Tier-0 conservation & Base + 7 interior draws, residual $\le 10^{-12}$ (or Eq.~\eqref{eq:rounding}) & Transfer imbalances, negative stocks, stranded balances, non-finite residuals \\
+3 & Fine finite differences & Step $\epsilon = 10^{-6}$, cosine $\ge 0.99999$, rel.\ err.\ $\le 10^{-5}$, 0 sign flips & Broken automatic differentiation, sign flips, or wrong custom derivatives \\
+3 & Macro finite differences & $h = 2 \times 10^{-2}$ at $(h, h/2, h/10)$, grad/FD ratio $\le 10^{-6}$ & Dead hard-step thresholds and wrong-sign surrogates missed locally \\
+3 & Compilation parity & Compiled and vectorised diff $\le 10^{-12}$ & Tracer divergence, non-finite boundary, zero, or discarded-branch grads \\
+3 & Directional auto-switch & $> 200$ scalars or array params $\to$ 64 rays & Linear $O(P)$ coordinate-sweep cost on neural or high-dimensional closures \\
+4 & External certification & Finite held-out series, disjoint Tier 2 & Non-finite scores, training-target leakage, coverage regressions \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Only after Layers 1 through 3 pass does the compiler return an immutable compiled simulator stamped with a SHA-256 specification digest. Layer 4 then scores held-out time series while rejecting non-finite outputs, evaluates held-out Tier-2 regularities while enforcing strict disjointness from soft training penalties, records sensitivity metrics from precomputed auxiliary-assumption swaps across Tier-1 measured-constant uncertainty bounds (following Quine's underdetermination test), checks error bars and coverage monotonicity, and emits a deterministic JSON epistemic certificate recording every hash, bound, and diagnostic. A companion append-only SHA-256 evaluation ledger in the verifier subpackage separately rations held-out evaluations against per-version and per-domain caps (defaulting to 2 and 12 looks) and refuses tampered hash chains.
+
+\section{Scope, Recorded Blind Spots, and Concluding Summary}
+
+Across its 15 strictly layered components, mads-jax moves the structural discipline of a multi-agent simulator out of informal lab conventions and into compiled, exact 64-bit code. Accounting conservation, institutional validity dates, explicit smoothings for discrete decisions, hybrid and batched optimisation, six-criterion class audits, and four-layer verification all execute before empirical results can be reported. Every guarantee the framework claims therefore leaves a reproducible artefact rather than an unchecked assumption.
+
+Equally important are the explicit blind spots embedded inside each verifier layer's own output, which prevent verification from being mistaken for scientific truth. Structural checks confirm schema conformance and tier separation rather than whether a cited source or mechanism-to-state joining rule is empirically right. Double-entry conservation guarantees exact 64-bit arithmetic balance within $4\,\max(n, 1)\,u\,(M_0+M_1)$ (over $n$ summed elements of total pre- and post-step magnitude $M_0+M_1$, with $u=2^{-53}$) yet cannot detect an economically wrong transfer posted with equal and opposite signs on both balance sheets, nor violations occurring outside the sampled interior draws. Single-point two-scale gradient verification catches local mismatch, wrong-sign surrogates, and dead thresholds within the macro finite-difference step ($h = 2 \times 10^{-2}$ by default) yet cannot rule out a discontinuity sitting farther away or opposing discontinuities cancelling identically across $(h, h/2, h/10)$. In randomised directional mode, gradient verification carries Johnson-Lindenstrauss concentration error of order $K^{-1/2}$ across $K$ rays, and certified straight-through checks validate alignment only at the local handoff point. Finally, passing held-out empirical validation in Layer 4 certifies finite-sample reliability under stated auxiliary assumptions rather than out-of-regime causal invariance or the absence of compensating errors shared across all tested runs. By making every guarantee mechanical and every remaining assumption explicit, mads-jax lets researchers spend their judgement on the contingent behavioural hypotheses where scientific disagreement genuinely belongs.
+
+\end{document}

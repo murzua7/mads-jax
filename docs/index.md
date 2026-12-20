@@ -50,6 +50,7 @@ model against that declaration, then simulate, fit and audit it.
 | [Getting started](getting-started.md) | install, then a small epidemic built, run, fitted and audited in six steps |
 | [Concepts](concepts.md) | the six characteristics, the tiers of certainty, the ledger, named sites |
 | [User guide](guide.md) | every part of the workflow in more depth |
+| [Short handbook](handbook.md) | standalone 11-page architectural handbook (PDF and LaTeX source) |
 | [Smooth stand-ins](standins.md) | the catalogue of stand-ins, and when to use each |
 | [Examples](examples.md) | an epidemic, opinion dynamics and a small economy |
 | [Reference](reference/index.md) | every public function and class, generated from the code |
