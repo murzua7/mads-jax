@@ -1,4 +1,4 @@
-# Derived numbers for How mads-jax Works: A Short Handbook
+# Derived numbers for The mads-jax Handbook
 # All extracted directly from /home/matzua/Work/Repos/mads-jax (commit 426c6c7)
 
 # Codebase module and line counts (python3 rglob('*.py') inventory on mads_jax/)
@@ -11,9 +11,9 @@
 2,473   # lines in mads_jax/ontology/
 2       # files in mads_jax/core/, relations/, simulate/; also max_looks_per_version=2
 230     # lines in mads_jax/core/
-10      # files in mads_jax/smooth/
+10      # files in mads_jax/smooth/; also 10 people ill at start of getting-started example
 1,366   # lines in mads_jax/smooth/
-5       # files in mads_jax/ledger/, inference/, audit/; also 5% interior box margin in conservation.py
+5       # files in mads_jax/ledger/, inference/, audit/; also 5% interior box margin
 468     # lines in mads_jax/ledger/
 137     # lines in mads_jax/relations/
 1,283   # lines in mads_jax/model/
@@ -25,43 +25,52 @@
 3       # files in mads_jax/compiler/; also 3 bundled examples; also 3-way Tier 1 split
 397     # lines in mads_jax/compiler/
 28      # lines in mads_jax/__init__.py
-30      # lines in mads_jax/_errors.py; also 30 smooth stand-ins in CATALOGUE; also 30 steps in walkthrough
+30      # lines in mads_jax/_errors.py; also 30 smooth stand-ins; also 30 steps in walkthrough
 29      # 29 of 30 stand-ins use temperature tau > 0 (all except smin_power which uses p > 0)
 52      # lines in mads_jax/_precision.py; also IEEE 754 binary64 machine epsilon 2^-52
 3       # lines in mads_jax/_version.py
 
-# Stand-in catalogue counts (extracted from docs/standins.md / smooth.CATALOGUE)
-12      # unique catalogue families in mads_jax.smooth.CATALOGUE; also max_looks_per_domain=12
-6       # step stand-ins in CATALOGUE; also 6 relation weight categories; also 6 audit criteria C0-C5
+# Stand-in catalogue & general constants
+12      # unique catalogue families in CATALOGUE; also max_looks_per_domain=12
+6       # step stand-ins in CATALOGUE; also 6 relation categories; also 6 audit criteria
 2026    # publication date year in handbook title block
-0.2.0   # package version 0.2.0-dev from _version.py / README.md
+0.2.0   # package version 0.2.0-dev
 426c6c7 # git HEAD short commit hash of mads-jax
 426     # leading digits parsed from commit hash 426c6c7
 2.0     # Apache 2.0 licence
 3.12    # minimum Python version in pyproject.toml
 3.13    # tested Python version in pyproject.toml
-64      # 64-bit float64 precision; also 64 directional probes in VerifierConfig.directional_n_probes
+64      # 64-bit float64 precision; also 64 directional probes
 32      # 32-bit float32 default precision in JAX
 256     # SHA-256 content hash
 754     # IEEE 754 floating-point standard
 53      # 2^-53 unit roundoff in mads_jax/ledger/balance.py
 10^-12  # balance/conservation/vmap tolerance 1e-12
-10^-6   # fine FD step 1e-6, H_gn regularisation 1e-6, dead ratio 1e-6, and conventional relative check
+10^-6   # fine FD step 1e-6, H_gn regularisation 1e-6, dead ratio 1e-6
 10^-5   # fd_rel_tol = 1e-5
-10^-4   # clarke_tol = 1e-4 in BatchedTRLMConfig
+10^-4   # clarke_tol = 1e-4
+10^-9   # beta recovery tolerance < 1e-9 verified in tests/docs/test_guide.py
 10^-10  # CMA-ES golden reference tolerance 1e-10
 0.99999 # fd_cosine_min = 0.99999
 200     # GENERATIVE_PROCESS_MIN = 200 chars; directional_param_threshold = 200
-100     # CONSEQUENCES_MIN = 100 chars
+100     # CONSEQUENCES_MIN = 100 chars; also 100 households of 4 in getting-started example
 8       # n_conservation_draws = 8; 8 firms in small_sfc_economy
-40      # 40 households in small_sfc_economy
+40      # 40 households in small_sfc_economy; also people % 40 == 0 in getting-started example
+400     # 400 people capacity in getting-started example
+399     # max valid index 400 - 1 = 399 for 400 people
+1,600   # 1,600 household relation capacity in getting-started example
+1,200   # 100 households * 4 * 3 = 1,200 directed household links in getting-started example
+0.04    # step 0 prevalence in docs/getting-started.md
+0.0528  # step 1 prevalence in docs/getting-started.md
+0.0607  # step 2 prevalence in docs/getting-started.md
+0.0632  # step 3 prevalence in docs/getting-started.md
 2020    # stay-at-home institution validity year in sir_typed_contacts
 0.3     # beta init in getting-started walkthrough
 0.1     # gamma init in getting-started walkthrough
 3.0     # box_limit = 3.0 in BatchedTRLMConfig
-0.5     # kink bias -0.5 for step, round, and ration fill bias at ratio 1, tau=1
-0.25    # kink bias 0.25 / -0.25 for quadratic/poly stand-ins
-0.6931  # kink bias ln(2) = 0.6931 for softplus/log-sum-exp/clip/schedule stand-ins
+0.5     # kink bias -0.5; also synthetic beta = 0.5 in getting-started walkthrough
+0.25    # kink bias 0.25 / -0.25
+0.6931  # kink bias ln(2) = 0.6931
 8601    # ISO 8601 calendar date format
-9       # roughly nine orders of magnitude tighter than 1e-6 (from balance.py docstring)
--1/2    # Johnson-Lindenstrauss concentration error exponent K^{-1/2} in directional.py
+9       # roughly nine orders of magnitude tighter than 1e-6
+-1/2    # Johnson-Lindenstrauss concentration error exponent K^{-1/2}
