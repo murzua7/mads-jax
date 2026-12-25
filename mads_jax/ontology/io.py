@@ -23,6 +23,7 @@ from mads_jax.ontology.entries import (
     AgentType,
     Claim,
     ConservedGroup,
+    CounterpartSpec,
     ExogenousInput,
     ExogenousSector,
     Flow,
@@ -32,8 +33,10 @@ from mads_jax.ontology.entries import (
     Observation,
     Opening,
     Quantity,
+    RegimeScope,
     Regularity,
     Relation,
+    SourceAnchor,
 )
 from mads_jax.ontology.ontology import Entry, Ontology
 
@@ -107,6 +110,8 @@ def _encode(obj: Any, drop: frozenset[str]) -> dict[str, Any]:
             continue
         if isinstance(value, Declaration):
             out[f.name] = _encode_declaration(value)
+        elif isinstance(value, SourceAnchor | CounterpartSpec | RegimeScope):
+            out[f.name] = _encode(value, frozenset())
         elif f.name == "legs":
             out[f.name] = dict(value)
         elif isinstance(value, tuple):
@@ -185,9 +190,21 @@ def _decode(cls: type[Any], raw: dict[str, Any], where: str, **fixed: Any) -> An
     for key, value in raw.items():
         if key == "declaration":
             kwargs[key] = _decode_declaration(value, where)
+        elif key == "source_anchor":
+            if not isinstance(value, dict):
+                raise OntologyError(f"{where}: source_anchor must be a table")
+            kwargs[key] = _decode(SourceAnchor, value, f"{where}.source_anchor")
+        elif key == "counterpart":
+            if not isinstance(value, dict):
+                raise OntologyError(f"{where}: counterpart must be a table")
+            kwargs[key] = _decode(CounterpartSpec, value, f"{where}.counterpart")
+        elif key == "regime_scope":
+            if not isinstance(value, dict):
+                raise OntologyError(f"{where}: regime_scope must be a table")
+            kwargs[key] = _decode(RegimeScope, value, f"{where}.regime_scope")
         elif key == "legs":
             kwargs[key] = tuple(sorted((str(r), _number(c)) for r, c in value.items()))
-        elif key in ("reference", "value", "uncertainty_low", "uncertainty_high"):
+        elif key in ("reference", "value", "uncertainty_low", "uncertainty_high", "ratio"):
             kwargs[key] = _number(value)
         elif key in _TUPLE_FIELDS:
             kwargs[key] = tuple(value)

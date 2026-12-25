@@ -3,7 +3,7 @@ validation of the ontology's regularities against a run."""
 
 from __future__ import annotations
 
-from mads_jax.audit.claims import ClaimResult, check_claims
+from mads_jax.audit.claims import ClaimResult, IRFClaimResult, check_claims, check_claims_irf
 from mads_jax.audit.identify import (
     ChannelIdentifiability,
     Identifiability,
@@ -30,6 +30,7 @@ __all__ = [
     "Audit",
     "ChannelIdentifiability",
     "ClaimResult",
+    "IRFClaimResult",
     "Identifiability",
     "RegularitySensitivity",
     "Scan",
@@ -38,6 +39,7 @@ __all__ = [
     "audit",
     "channel_identifiability",
     "check_claims",
+    "check_claims_irf",
     "check_tier2_disjointness",
     "identifiability",
     "linked_regularities",

@@ -27,8 +27,9 @@ share it.
 
 from __future__ import annotations
 
+import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,7 +37,7 @@ import jax
 import jax.numpy as jnp
 
 from mads_jax.model import BuiltModel, make_view
-from mads_jax.ontology import Claim, Observation
+from mads_jax.ontology import Claim, CounterpartSpec, Observation
 from mads_jax.simulate import simulate, with_observations
 from mads_jax.smooth import exact
 
@@ -220,4 +221,297 @@ def _shift(inputs: Any, t: int) -> Any:
     return {g: {n: v[t:] for n, v in series.items()} for g, series in inputs.items()}
 
 
-__all__ = ["ClaimResult", "check_claims"]
+@dataclass(frozen=True)
+class IRFClaimResult:
+    """Multi-horizon funded impulse-response and forward-mode JVP sign-compatibility result."""
+
+    claim: str
+    sign: str
+    horizon: int
+    jvp_mean: float
+    irf_mean: float
+    irf_std: float
+    sign_compatibility: float
+    n_draws: int
+    n_regime_matched: int
+    n_decided: int
+    status: str
+    regime_condition: str = ""
+    counterpart: str = ""
+    note: str = "multi-horizon total funded IRF and forward-mode JVP"
+
+
+def _counterpart_direction(
+    model: BuiltModel, st: Any, cp: CounterpartSpec
+) -> tuple[str, str, Any]:
+    """Resolve funded counterpart (holder, quantity, unit perturbation direction)."""
+    if cp.quantity in model.ontology.quantities:
+        cp_holder, cp_q = cp.quantity.split(".")
+        arr = _read(model, st, cp.quantity)
+        ones = jnp.ones_like(arr, dtype=jnp.float64)
+        norm = jnp.maximum(jnp.linalg.norm(ones), 1e-300)
+        return cp_holder, cp_q, ones / norm
+    cp_holder, cp_q, cp_fn = _end(model, cp.quantity)
+    grad_cp = jax.grad(
+        lambda x, s=st, f=cp_fn, h=cp_holder, q=cp_q: f(_with(model, s, h, q, x))
+    )(_read(model, st, f"{cp_holder}.{cp_q}"))
+    norm = jnp.maximum(jnp.linalg.norm(grad_cp), 1e-300)
+    return cp_holder, cp_q, grad_cp / norm
+
+
+def _apply_funded_shock(
+    model: BuiltModel,
+    st: Any,
+    c_holder: str,
+    c_q: str,
+    c_dir: Any,
+    eps: Any,
+    cp: CounterpartSpec | None,
+    cp_resolved: tuple[str, str, Any] | None,
+) -> Any:
+    moved = _with(model, st, c_holder, c_q, _read(model, st, f"{c_holder}.{c_q}") + eps * c_dir)
+    if cp is not None and cp_resolved is not None:
+        cp_h, cp_q, cp_dir = cp_resolved
+        moved = _with(
+            model,
+            moved,
+            cp_h,
+            cp_q,
+            _read(model, moved, f"{cp_h}.{cp_q}") + (float(cp.ratio) * eps) * cp_dir,
+        )
+    return moved
+
+
+def check_claims_irf(
+    model: BuiltModel,
+    params: Mapping[str, Any],
+    state: Any,
+    statics: Any,
+    steps: int,
+    key: Any,
+    *,
+    horizons: Sequence[int] = (1, 4),
+    param_draws: Sequence[Mapping[str, Any]] | None = None,
+    shock_size: float = 1e-3,
+    tolerance: float = 1e-10,
+    regime_predicates: Mapping[str, Callable[[Any], bool]] | None = None,
+    inputs: Any = None,
+    dates: Sequence[str] | None = None,
+    shock_step: int = 0,
+) -> list[IRFClaimResult]:
+    """Check ontology claims with FP64 multi-horizon funded IRFs and forward-mode JVP.
+
+    Evaluates each claim across ``param_draws`` and ``horizons`` using sequential
+    forward-mode ``jax.jvp`` (avoiding nested ``vmap(jvp)``) paired with finite-amplitude
+    funded counterfactual impulse responses under ``exact()``. Raises ``ValueError``
+    loudly on any non-finite input or non-finite rollout output. Declared ``RegimeScope``
+    conditions fail closed to ``status="untested_regime"`` unless a matching predicate
+    is supplied (or ``allow_unmatched=True``).
+    """
+    if isinstance(shock_size, bool) or not math.isfinite(float(shock_size)) or shock_size <= 0.0:
+        raise ValueError(f"shock_size must be finite and > 0, got {shock_size!r}")
+    if isinstance(tolerance, bool) or not math.isfinite(float(tolerance)) or tolerance < 0.0:
+        raise ValueError(f"tolerance must be finite and >= 0, got {tolerance!r}")
+    if isinstance(shock_step, bool) or shock_step < 0 or shock_step >= steps:
+        raise ValueError(f"shock_step must be in [0, {steps}), got {shock_step!r}")
+    clean_horizons: list[int] = []
+    for h_raw in horizons:
+        if isinstance(h_raw, bool) or not isinstance(h_raw, int) or h_raw < 1:
+            raise ValueError(f"horizons entries must be integers >= 1, got {h_raw!r}")
+        if shock_step + h_raw > steps:
+            raise ValueError(
+                f"shock_step ({shock_step}) + horizon ({h_raw}) exceeds steps ({steps})"
+            )
+        if h_raw not in clean_horizons:
+            clean_horizons.append(h_raw)
+    if not clean_horizons:
+        raise ValueError("horizons must be non-empty")
+
+    claims = model.ontology.of_type(Claim)
+    if not claims:
+        return []
+    draws: list[Mapping[str, Any]] = [params] if param_draws is None else list(param_draws)
+    if not draws:
+        raise ValueError("param_draws must be non-empty")
+
+    pred_map = {} if regime_predicates is None else dict(regime_predicates)
+    max_h = max(clean_horizons)
+    eps_val = jnp.asarray(float(shock_size), dtype=jnp.float64)
+    zero_val = jnp.asarray(0.0, dtype=jnp.float64)
+    one_val = jnp.asarray(1.0, dtype=jnp.float64)
+
+    # Pre-advance baseline state at shock_step for each parameter draw.
+    base_states: list[Any] = []
+    for draw_p in draws:
+        st_t = state
+        for t_idx in range(shock_step):
+            st_t = _replay(model, draw_p, st_t, statics, t_idx, 1, key, inputs, dates)
+        base_states.append(st_t)
+
+    results: list[IRFClaimResult] = []
+    for name, claim in claims.items():
+        c_holder, c_q, cause_fn = _end(model, claim.cause)
+        _, _, effect_fn = _end(model, claim.effect)
+        want = 1.0 if claim.sign == "+" else -1.0
+        reg_scope = claim.regime_scope
+        reg_cond = "" if reg_scope is None else reg_scope.condition
+        cp_label = "" if claim.counterpart is None else claim.counterpart.quantity
+        claim_horizons = (
+            [reg_scope.horizon]
+            if reg_scope is not None
+            and reg_scope.horizon is not None
+            and shock_step + reg_scope.horizon <= steps
+            else clean_horizons
+        )
+        effective_max_h = max(max_h, max(claim_horizons))
+
+        if reg_scope is not None and reg_cond not in pred_map and not reg_scope.allow_unmatched:
+            for h_k in claim_horizons:
+                results.append(
+                    IRFClaimResult(
+                        claim=name,
+                        sign=claim.sign,
+                        horizon=h_k,
+                        jvp_mean=float("nan"),
+                        irf_mean=float("nan"),
+                        irf_std=float("nan"),
+                        sign_compatibility=float("nan"),
+                        n_draws=len(draws),
+                        n_regime_matched=0,
+                        n_decided=0,
+                        status="untested_regime",
+                        regime_condition=reg_cond,
+                        counterpart=cp_label,
+                    )
+                )
+            continue
+
+        reg_fn = pred_map.get(reg_cond) if reg_scope is not None else None
+        jvp_by_h: dict[int, list[float]] = {h_k: [] for h_k in claim_horizons}
+        irf_by_h: dict[int, list[float]] = {h_k: [] for h_k in claim_horizons}
+        matched_draws = 0
+
+        for draw_p, st_t in zip(draws, base_states, strict=True):
+            if reg_fn is not None and not bool(reg_fn(st_t)):
+                continue
+            matched_draws += 1
+            cause_grad = jax.grad(
+                lambda x, s=st_t, f=cause_fn, h=c_holder, q=c_q: f(_with(model, s, h, q, x))
+            )(_read(model, st_t, f"{c_holder}.{c_q}"))
+            c_dir = cause_grad / jnp.maximum(jnp.linalg.norm(cause_grad), 1e-300)
+            cp_resolved = (
+                None
+                if claim.counterpart is None
+                else _counterpart_direction(model, st_t, claim.counterpart)
+            )
+
+            def rollout_effects(
+                eps: Any,
+                p_map: Mapping[str, Any] = draw_p,
+                s_init: Any = st_t,
+                ch_local: str = c_holder,
+                cq_local: str = c_q,
+                d_c: Any = c_dir,
+                cp_spec: CounterpartSpec | None = claim.counterpart,
+                cp_res: tuple[str, str, Any] | None = cp_resolved,
+                eff: Any = effect_fn,
+                horizons_local: Sequence[int] = claim_horizons,
+                max_steps_local: int = effective_max_h,
+            ) -> tuple[Any, ...]:
+                cur = _apply_funded_shock(
+                    model, s_init, ch_local, cq_local, d_c, eps, cp_spec, cp_res
+                )
+                vals: dict[int, Any] = {}
+                for step_j in range(1, max_steps_local + 1):
+                    cur = _replay(
+                        model,
+                        p_map,
+                        cur,
+                        statics,
+                        shock_step + step_j - 1,
+                        1,
+                        key,
+                        inputs,
+                        dates,
+                    )
+                    if step_j in horizons_local:
+                        vals[step_j] = eff(cur)
+                return tuple(vals[h_k] for h_k in horizons_local)
+
+            _, slopes = jax.jvp(rollout_effects, (zero_val,), (one_val,))
+            with exact():
+                base_effs = rollout_effects(zero_val)
+                plus_effs = rollout_effects(eps_val)
+
+            for h_k, sl, b_e, p_e in zip(
+                claim_horizons, slopes, base_effs, plus_effs, strict=True
+            ):
+                sl_f = float(sl)
+                irf_f = float(p_e) - float(b_e)
+                if not math.isfinite(sl_f):
+                    raise ValueError(
+                        f"Non-finite JVP slope ({sl_f!r}) for claim {name!r} at horizon {h_k}"
+                    )
+                if not math.isfinite(irf_f):
+                    raise ValueError(
+                        f"Non-finite funded IRF ({irf_f!r}) for claim {name!r} at horizon {h_k}"
+                    )
+                jvp_by_h[h_k].append(sl_f)
+                irf_by_h[h_k].append(irf_f)
+
+        for h_k in claim_horizons:
+            jvps = jvp_by_h[h_k]
+            irfs = irf_by_h[h_k]
+            if matched_draws == 0:
+                results.append(
+                    IRFClaimResult(
+                        claim=name,
+                        sign=claim.sign,
+                        horizon=h_k,
+                        jvp_mean=float("nan"),
+                        irf_mean=float("nan"),
+                        irf_std=float("nan"),
+                        sign_compatibility=float("nan"),
+                        n_draws=len(draws),
+                        n_regime_matched=0,
+                        n_decided=0,
+                        status="untested_regime",
+                        regime_condition=reg_cond,
+                        counterpart=cp_label,
+                    )
+                )
+                continue
+            jvp_mean = sum(jvps) / len(jvps)
+            irf_mean = sum(irfs) / len(irfs)
+            irf_var = sum((v - irf_mean) ** 2 for v in irfs) / len(irfs)
+            irf_std = math.sqrt(irf_var)
+            decided_vals = [v for v in irfs if abs(v) > tolerance]
+            n_decided = len(decided_vals)
+            if n_decided == 0:
+                compat = float("nan")
+                status = "unknown"
+            else:
+                agree = sum(1 for v in decided_vals if v * want > 0.0)
+                compat = agree / n_decided
+                status = "compatible" if compat >= 0.5 else "incompatible"
+            results.append(
+                IRFClaimResult(
+                    claim=name,
+                    sign=claim.sign,
+                    horizon=h_k,
+                    jvp_mean=jvp_mean,
+                    irf_mean=irf_mean,
+                    irf_std=irf_std,
+                    sign_compatibility=compat,
+                    n_draws=len(draws),
+                    n_regime_matched=matched_draws,
+                    n_decided=n_decided,
+                    status=status,
+                    regime_condition=reg_cond,
+                    counterpart=cp_label,
+                )
+            )
+    return results
+
+
+__all__ = ["ClaimResult", "IRFClaimResult", "check_claims", "check_claims_irf"]

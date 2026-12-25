@@ -17,6 +17,7 @@ from mads_jax.ontology.entries import (
     AgentType,
     Claim,
     ConservedGroup,
+    CounterpartSpec,
     ExogenousInput,
     ExogenousSector,
     Flow,
@@ -26,8 +27,10 @@ from mads_jax.ontology.entries import (
     Observation,
     Opening,
     Quantity,
+    RegimeScope,
     Regularity,
     Relation,
+    SourceAnchor,
 )
 from mads_jax.ontology.goal import (
     CoverageReport,
@@ -52,6 +55,7 @@ __all__ = [
     "AgentType",
     "Claim",
     "ConservedGroup",
+    "CounterpartSpec",
     "CoverageReport",
     "Credential",
     "Declaration",
@@ -73,8 +77,10 @@ __all__ = [
     "Ontology",
     "Opening",
     "Quantity",
+    "RegimeScope",
     "Regularity",
     "Relation",
+    "SourceAnchor",
     "Validity",
     "validate_dependency_order",
 ]

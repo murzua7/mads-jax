@@ -243,6 +243,36 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class SourceAnchor:
+    """Verbatim provenance span tying a literature claim or regularity to a local source."""
+
+    source_id: str
+    sha256: str = ""
+    start_char: int | None = None
+    end_char: int | None = None
+    quote: str = ""
+
+
+@dataclass(frozen=True)
+class CounterpartSpec:
+    """Funded stock or flow counterpart perturbed alongside a cause to preserve Tier-0 balance."""
+
+    quantity: str
+    ratio: float = -1.0
+    description: str = ""
+
+
+@dataclass(frozen=True)
+class RegimeScope:
+    """Explicit regime condition and horizon scope; unmatched regimes fail closed by default."""
+
+    condition: str
+    window: str = ""
+    horizon: int | None = None
+    allow_unmatched: bool = False
+
+
+@dataclass(frozen=True)
 class Regularity:
     """A pattern used as a validation target or declared soft penalty. Always Tier 2.
 
@@ -261,6 +291,8 @@ class Regularity:
     summary: str = "end"
     role: str = "held_out"
     kind: str = "shape"
+    source_anchor: SourceAnchor | None = None
+    regime_scope: RegimeScope | None = None
 
 
 @dataclass(frozen=True)
@@ -277,6 +309,9 @@ class Claim:
     sign: str
     lag: str
     declaration: Declaration
+    source_anchor: SourceAnchor | None = None
+    counterpart: CounterpartSpec | None = None
+    regime_scope: RegimeScope | None = None
 
 
 @dataclass(frozen=True)
@@ -309,6 +344,7 @@ __all__ = [
     "AgentType",
     "Claim",
     "ConservedGroup",
+    "CounterpartSpec",
     "ExogenousInput",
     "ExogenousSector",
     "Flow",
@@ -318,6 +354,8 @@ __all__ = [
     "Observation",
     "Opening",
     "Quantity",
+    "RegimeScope",
     "Regularity",
     "Relation",
+    "SourceAnchor",
 ]

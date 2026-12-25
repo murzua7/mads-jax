@@ -36,6 +36,7 @@ from mads_jax.ontology.entries import (
     AgentType,
     Claim,
     ConservedGroup,
+    CounterpartSpec,
     ExogenousInput,
     ExogenousSector,
     Flow,
@@ -44,8 +45,10 @@ from mads_jax.ontology.entries import (
     Mechanism,
     Observation,
     Quantity,
+    RegimeScope,
     Regularity,
     Relation,
+    SourceAnchor,
 )
 
 if TYPE_CHECKING:
@@ -662,6 +665,64 @@ def _end_problem(onto: Ontology, end: str) -> str | None:
     )
 
 
+def _provenance_meta_issues(
+    onto: Ontology,
+    name: str,
+    source_anchor: SourceAnchor | None,
+    regime_scope: RegimeScope | None,
+    counterpart: CounterpartSpec | None = None,
+) -> list[Issue]:
+    out: list[Issue] = []
+    if source_anchor is not None:
+        if not source_anchor.source_id.strip():
+            out.append(_issue("error", name, "source_anchor.source_id must be non-empty"))
+        if source_anchor.start_char is not None or source_anchor.end_char is not None:
+            sc, ec = source_anchor.start_char, source_anchor.end_char
+            valid_span = (
+                sc is not None
+                and ec is not None
+                and not isinstance(sc, bool)
+                and not isinstance(ec, bool)
+                and isinstance(sc, int)
+                and isinstance(ec, int)
+                and 0 <= sc < ec
+            )
+            if not valid_span:
+                out.append(
+                    _issue(
+                        "error",
+                        name,
+                        "source_anchor character span requires integers 0 <= start_char < end_char",
+                    )
+                )
+    if regime_scope is not None:
+        if not regime_scope.condition.strip():
+            out.append(_issue("error", name, "regime_scope.condition must be non-empty"))
+        if regime_scope.horizon is not None and (
+            isinstance(regime_scope.horizon, bool)
+            or not isinstance(regime_scope.horizon, int)
+            or regime_scope.horizon < 1
+        ):
+            out.append(_issue("error", name, "regime_scope.horizon must be an integer >= 1"))
+    if counterpart is not None:
+        if not counterpart.quantity.strip():
+            out.append(_issue("error", name, "counterpart.quantity must be non-empty"))
+        elif counterpart.quantity not in onto.quantities:
+            cp_prob = _end_problem(onto, counterpart.quantity)
+            if cp_prob:
+                out.append(_issue("error", name, f"counterpart {cp_prob}"))
+        if (
+            isinstance(counterpart.ratio, bool)
+            or not isinstance(counterpart.ratio, int | float)
+            or not math.isfinite(float(counterpart.ratio))
+            or float(counterpart.ratio) == 0.0
+        ):
+            out.append(
+                _issue("error", name, "counterpart.ratio must be a finite non-zero real number")
+            )
+    return out
+
+
 def _observable_issues(onto: Ontology) -> list[Issue]:
     out = []
     observations = onto.of_type(Observation)
@@ -712,6 +773,7 @@ def _observable_issues(onto: Ontology) -> list[Issue]:
             )
         if g.summary not in ("end", "mean"):
             out.append(_issue("error", name, f"summary {g.summary!r} is not 'end' or 'mean'"))
+        out.extend(_provenance_meta_issues(onto, name, g.source_anchor, g.regime_scope))
 
     for name, c in onto.of_type(Claim).items():
         for end in (c.cause, c.effect):
@@ -720,6 +782,9 @@ def _observable_issues(onto: Ontology) -> list[Issue]:
                 out.append(_issue("error", name, p))
         if c.cause == c.effect:
             out.append(_issue("error", name, "cause and effect are the same"))
+        out.extend(
+            _provenance_meta_issues(onto, name, c.source_anchor, c.regime_scope, c.counterpart)
+        )
     return out
 
 

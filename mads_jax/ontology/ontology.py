@@ -36,6 +36,7 @@ from mads_jax.ontology.entries import (
     AgentType,
     Claim,
     ConservedGroup,
+    CounterpartSpec,
     ExogenousInput,
     ExogenousSector,
     Flow,
@@ -45,8 +46,10 @@ from mads_jax.ontology.entries import (
     Observation,
     Opening,
     Quantity,
+    RegimeScope,
     Regularity,
     Relation,
+    SourceAnchor,
 )
 
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -369,6 +372,8 @@ class Ontology:
         summary: str = "end",
         role: str = "held_out",
         kind: str = "shape",
+        source_anchor: SourceAnchor | None = None,
+        regime_scope: RegimeScope | None = None,
     ) -> Regularity:
         """Declare a pattern that serves as a validation target or soft penalty (Tier 2)."""
         if isinstance(reference, bool):
@@ -387,7 +392,18 @@ class Ontology:
         )
         # A float always, so reference=1 and reference=1.0 give the same bytes and hash.
         ref = None if reference is None else float(reference)
-        e = Regularity(name, d, ref, statistic, observation, summary, role, kind)
+        e = Regularity(
+            name,
+            d,
+            ref,
+            statistic,
+            observation,
+            summary,
+            role,
+            kind,
+            source_anchor,
+            regime_scope,
+        )
         self._add(e)
         return e
 
@@ -439,7 +455,16 @@ class Ontology:
         return e
 
     def claim(
-        self, name: str, cause: str, effect: str, sign: str, lag: str, credential: str
+        self,
+        name: str,
+        cause: str,
+        effect: str,
+        sign: str,
+        lag: str,
+        credential: str,
+        source_anchor: SourceAnchor | None = None,
+        counterpart: CounterpartSpec | None = None,
+        regime_scope: RegimeScope | None = None,
     ) -> Claim:
         """Declare an expected causal link, checked later against the model's derivatives."""
         _choice(sign, SIGNS, "sign", name)
@@ -449,7 +474,7 @@ class Ontology:
             credential=_credential(credential, name),
             placement="swappable-closure",
         )
-        e = Claim(name, cause, effect, sign, lag, d)
+        e = Claim(name, cause, effect, sign, lag, d, source_anchor, counterpart, regime_scope)
         self._add(e)
         return e
 
