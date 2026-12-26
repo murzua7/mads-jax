@@ -26,7 +26,7 @@ unknown section or field, so a misspelt key cannot vanish silently.
 
 ### `canonical`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L119)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L124)
 
 ```python
 canonical(onto: Ontology) -> dict[str, Any]
@@ -36,7 +36,7 @@ The ontology as plain data, in canonical order.
 
 ### `content_hash`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L142)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L147)
 
 ```python
 content_hash(onto: Ontology) -> str
@@ -46,7 +46,7 @@ SHA-256 of the canonical TOML bytes.
 
 ### `from_toml`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L202)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L219)
 
 ```python
 from_toml(text: str) -> Ontology
@@ -56,7 +56,7 @@ Rebuild an ontology from its TOML text.
 
 ### `load`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L242)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L259)
 
 ```python
 load(path: str | Path) -> Ontology
@@ -66,7 +66,7 @@ Read an ontology saved by `save`.
 
 ### `save`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L235)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L252)
 
 ```python
 save(onto: Ontology, path: str | Path) -> str
@@ -84,7 +84,7 @@ SCHEMA_VERSION = 1
 
 ### `to_toml`
 
-*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L137)
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/io.py#L142)
 
 ```python
 to_toml(onto: Ontology) -> str

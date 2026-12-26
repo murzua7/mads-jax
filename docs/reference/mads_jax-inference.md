@@ -8,12 +8,14 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 
 | Name | Kind | Summary |
 |---|---|---|
+| [`apply_orthogonal_alignment`](#apply_orthogonal_alignment) | function | Left-multiply model coordinates by an orthogonal matrix R in O(4). |
 | [`batched_tr_lm_linear_step`](#batched_tr_lm_linear_step) | function | One active-set box-projected damped Gauss-Newton step `(u_cand, s_eff)` in pure JAX. |
 | [`BatchedTRLMConfig`](#batchedtrlmconfig) | dataclass | Hyperparameters for flat device-resident batched Trust-Region Levenberg-Marquardt. |
 | [`BatchedTRLMKernels`](#batchedtrlmkernels) | class | Flat compiled linear-algebra kernels for device-resident batched TR-LM. |
 | [`BatchedTRLMResult`](#batchedtrlmresult) | dataclass | Outcome of one completed task from `run_batched_tr_lm_pool`. |
 | [`BatchedTRLMTask`](#batchedtrlmtask) | dataclass | One optimization task queued into `run_batched_tr_lm_pool`. |
 | [`build_batched_tr_lm_kernels`](#build_batched_tr_lm_kernels) | function | Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM. |
+| [`canonical_nonlinearity_basis`](#canonical_nonlinearity_basis) | function | Compute member-independent canonical orthogonal basis R_basis = R_canon R_nl (Appendix B). |
 | [`CategoricalSearch`](#categoricalsearch) | dataclass | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](#centred_ranks) | function | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
 | [`clarke_kink_bundle_probe`](#clarke_kink_bundle_probe) | function | Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink. |
@@ -21,10 +23,16 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`classify_convergence_status`](#classify_convergence_status) | function | Classify optimizer exit status without marking a high-gradient plateau converged. |
 | [`cma_settings`](#cma_settings) | function |  |
 | [`CMAES`](#cmaes) | dataclass | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
+| [`compute_dataset_fishers`](#compute_dataset_fishers) | function | Compute exact FP64 JVP Fisher matrices across a batch of 4D parameter draws. |
+| [`compute_model_jacobians`](#compute_model_jacobians) | function | Compute batch of exact 4x4 Jacobians J_b = d eta / d theta for a WhitenedRealNVPModel. |
 | [`Eggroll`](#eggroll) | dataclass | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
+| [`evaluate_flattening_metrics`](#evaluate_flattening_metrics) | function | Evaluate Fisher condition-number reduction, Eq. |
+| [`exact_jvp_fisher`](#exact_jvp_fisher) | function | Exact Gauss-Newton Fisher matrix F(theta) = J^T Sigma_obs^{-1} J via scan_jvp_jacobian. |
+| [`FlatteningMetrics`](#flatteningmetrics) | dataclass | Summary metrics for raw vs flattened Fisher geometry and exact invertibility. |
 | [`HybridState`](#hybridstate) | dataclass | HybridState(grad_params: 'PyTree', opt_state: 'PyTree', search_state: 'Any'). |
 | [`init_hybrid`](#init_hybrid) | function | The starting state: the optimiser's state for the gradient set, the strategy's for the searched set. |
 | [`IntegerSearch`](#integersearch) | dataclass | Evolution strategies on a continuous mean, with every member evaluated at an integer. |
+| [`jacobian_procrustes_align`](#jacobian_procrustes_align) | function | Solve Jacobian orthogonal Procrustes Eq. |
 | [`lm_refit`](#lm_refit) | function | Levenberg-Marquardt on the gradient set with the searched set fixed at `searched`. |
 | [`LMState`](#lmstate) | dataclass | LMState(grad_params: 'PyTree', mu: 'Array', search_state: 'Any'). |
 | [`make_hybrid_step`](#make_hybrid_step) | function | A compiled step that trains the gradient set and the searched set together. |
@@ -32,16 +40,35 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`merge_shard_results`](#merge_shard_results) | function | Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards. |
 | [`OpenES`](#openes) | dataclass | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
 | [`projected_lbfgs_direction`](#projected_lbfgs_direction) | function | Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction. |
+| [`RealNVPLayerParams`](#realnvplayerparams) | class | Trainable FP64 weights for one 2-vs-2 affine coupling layer. |
 | [`run_batched_tr_lm_pool`](#run_batched_tr_lm_pool) | function | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
 | [`run_batched_vmap_audit`](#run_batched_vmap_audit) | function | Evaluate `audit_fn` across `items` using one fixed-width compiled `jax.vmap` kernel. |
 | [`run_cpu_audit`](#run_cpu_audit) | function | Execute a post-hoc accounting or ledger audit on CPU when the CPU backend is enabled. |
 | [`scan_jvp_jacobian`](#scan_jvp_jacobian) | function | Compute exact `[M, K]` Jacobian via sequential `lax.scan` over forward-mode JVPs. |
 | [`surrogate_check`](#surrogate_check) | function | Agreement between the smoothed model's gradient and an estimate of the exact model's. |
 | [`surrogate_curve`](#surrogate_curve) | function | `surrogate_check` over a sweep of `sigma`: (sigma, cosine, norm ratio) for each. |
+| [`train_whitened_realnvp`](#train_whitened_realnvp) | function | Train a 4-layer FP64 WhitenedRealNVP via JIT-compiled lax.scan Adam. |
 | [`utilities`](#utilities) | function | What each member contributes to the step: higher for lower loss, mean zero. |
+| [`whitened_realnvp_forward`](#whitened_realnvp_forward) | function | Zero-closure forward map theta -> eta for a single 4D vector. |
+| [`whitened_realnvp_forward_and_logdet`](#whitened_realnvp_forward_and_logdet) | function | Zero-closure forward map theta -> (eta, exact pointwise log|det d eta / d theta|). |
+| [`whitened_realnvp_inverse`](#whitened_realnvp_inverse) | function | Exact analytic inverse map eta -> theta reversing rotation, whitening, and couplings. |
+| [`WhitenedRealNVPModel`](#whitenedrealnvpmodel) | class | Pure functional FP64 state of a 4-layer WhitenedRealNVP diffeomorphism. |
 | [`zero_gradient_report`](#zero_gradient_report) | function | Gradient-set leaves whose gradient is exactly zero for every member, with the cause. |
 
 ## Reference
+
+### `apply_orthogonal_alignment`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L615)
+
+```python
+apply_orthogonal_alignment(
+    model: WhitenedRealNVPModel,
+    r_align: Any,
+) -> WhitenedRealNVPModel
+```
+
+Left-multiply model coordinates by an orthogonal matrix R in O(4).
 
 ### `batched_tr_lm_linear_step`
 
@@ -248,6 +275,24 @@ build_batched_tr_lm_kernels(*, d_dim: int, cfg: BatchedTRLMConfig) -> BatchedTRL
 Compile flat device-resident linear-algebra kernels for `d_dim`-dimensional TR-LM.
 
 Enforces float64 precision unless `cfg.allow_float32` is True.
+
+### `canonical_nonlinearity_basis`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L574)
+
+```python
+canonical_nonlinearity_basis(
+    ref_jacs: Any,
+    mean_fisher: Any,
+    theta_widths: Any,
+) -> tuple[Array, Array]
+```
+
+Compute member-independent canonical orthogonal basis R_basis = R_canon R_nl (Appendix B).
+
+Orders coordinates by decreasing Jacobian nonlinearity energy (singular values of
+sample-centered rescaled Jacobians) and fixes per-axis signs against eigenvectors
+of the prior-normalized mean Fisher matrix.
 
 ### `CategoricalSearch`
 
@@ -469,6 +514,26 @@ settings(self, state: CMAState) -> CMASettings
 tell(self, state: CMAState, steps: np.ndarray, losses: Any) -> CMAState
 ```
 
+### `compute_dataset_fishers`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L146)
+
+```python
+compute_dataset_fishers(thetas: Any, obs_cov_inv: Any | None = None) -> Array
+```
+
+Compute exact FP64 JVP Fisher matrices across a batch of 4D parameter draws.
+
+### `compute_model_jacobians`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L515)
+
+```python
+compute_model_jacobians(model: WhitenedRealNVPModel, thetas: Any) -> Array
+```
+
+Compute batch of exact 4x4 Jacobians J_b = d eta / d theta for a WhitenedRealNVPModel.
+
 ### `Eggroll`
 
 *dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L145)
@@ -552,6 +617,80 @@ mean(self, state: EggrollState) -> PyTree
 ```python
 tell(self, state: EggrollState, noise: PyTree, losses: Array) -> EggrollState
 ```
+
+### `evaluate_flattening_metrics`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L638)
+
+```python
+evaluate_flattening_metrics(
+    model: WhitenedRealNVPModel,
+    thetas: Any,
+    fishers: Any,
+) -> FlatteningMetrics
+```
+
+Evaluate Fisher condition-number reduction, Eq. (8) loss, and exact inverse parity.
+
+### `exact_jvp_fisher`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L137)
+
+```python
+exact_jvp_fisher(theta: Array, obs_cov_inv: Array) -> Array
+```
+
+Exact Gauss-Newton Fisher matrix F(theta) = J^T Sigma_obs^{-1} J via scan_jvp_jacobian.
+
+### `FlatteningMetrics`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L71)
+
+```python
+FlatteningMetrics(
+    raw_mean_cond: float,
+    raw_median_cond: float,
+    raw_max_cond: float,
+    flattened_mean_cond: float,
+    flattened_median_cond: float,
+    flattened_max_cond: float,
+    cond_reduction_mean: float,
+    cond_reduction_median: float,
+    raw_mean_flat_loss_sq: float,
+    flattened_mean_flat_loss_sq: float,
+    flat_loss_reduction: float,
+    max_inverse_roundtrip_err: float,
+    max_forward_roundtrip_err: float,
+    max_logdet_jvp_err: float,
+)
+```
+
+Summary metrics for raw vs flattened Fisher geometry and exact invertibility.
+
+| Field | Type | Default |
+|---|---|---|
+| `raw_mean_cond` | `float` | *required* |
+| `raw_median_cond` | `float` | *required* |
+| `raw_max_cond` | `float` | *required* |
+| `flattened_mean_cond` | `float` | *required* |
+| `flattened_median_cond` | `float` | *required* |
+| `flattened_max_cond` | `float` | *required* |
+| `cond_reduction_mean` | `float` | *required* |
+| `cond_reduction_median` | `float` | *required* |
+| `raw_mean_flat_loss_sq` | `float` | *required* |
+| `flattened_mean_flat_loss_sq` | `float` | *required* |
+| `flat_loss_reduction` | `float` | *required* |
+| `max_inverse_roundtrip_err` | `float` | *required* |
+| `max_forward_roundtrip_err` | `float` | *required* |
+| `max_logdet_jvp_err` | `float` | *required* |
+
+#### `FlatteningMetrics.to_dict`
+
+```python
+to_dict(self) -> dict[str, float]
+```
+
+Convert metrics to a JSON-serializable dictionary of finite floats.
 
 ### `HybridState`
 
@@ -639,6 +778,23 @@ mean(self, state: IntegerState) -> dict[str, Array]
 ```python
 tell(self, state: IntegerState, noise: dict[str, Array], losses: Array) -> IntegerState
 ```
+
+### `jacobian_procrustes_align`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L537)
+
+```python
+jacobian_procrustes_align(
+    ref_jacs: Any,
+    src_jacs: Any,
+    weights: Any | None = None,
+) -> Array
+```
+
+Solve Jacobian orthogonal Procrustes Eq. (28): min_{R in O(D)} sum w_b ||R J - J_ref||^2.
+
+Allows improper orthogonal matrices (det R = -1) when that strictly reduces the
+alignment objective, matching Makinen et al. Appendix B.
 
 ### `lm_refit`
 
@@ -845,6 +1001,21 @@ L-BFGS base preconditioner with unit scale, delivering fast superlinear converge
 on rotated ill-conditioned non-zero-residual least-squares problems while enforcing strict
 descent (`g_free^T d < 0`). Rejects non-finite inputs loudly.
 
+### `RealNVPLayerParams`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L49)
+
+```python
+RealNVPLayerParams(
+    w1: ForwardRef('Array'),
+    b1: ForwardRef('Array'),
+    w2: ForwardRef('Array'),
+    b2: ForwardRef('Array'),
+)
+```
+
+Trainable FP64 weights for one 2-vs-2 affine coupling layer.
+
 ### `run_batched_tr_lm_pool`
 
 *function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L981)
@@ -976,6 +1147,30 @@ The same key, so the same directions, serves every `sigma`, and `loss_fn`
 must be deterministic in the parameters (fix its simulation key), so every
 perturbed copy and its antithetic twin share their random numbers.
 
+### `train_whitened_realnvp`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L422)
+
+```python
+train_whitened_realnvp(
+    thetas: Any,
+    fishers: Any,
+    theta_min: Any,
+    theta_max: Any,
+    *,
+    seed: int = 0,
+    num_layers: int = 4,
+    hidden_dim: int = 24,
+    scale_clip: float = 2.0,
+    n_steps: int = 450,
+    lr_init: float = 0.008,
+    lr_min: float = 0.0005,
+    grad_clip: float = 10.0,
+) -> tuple[WhitenedRealNVPModel, np.ndarray[Any, Any]]
+```
+
+Train a 4-layer FP64 WhitenedRealNVP via JIT-compiled lax.scan Adam.
+
 ### `utilities`
 
 *function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L49)
@@ -985,6 +1180,80 @@ utilities(losses: Array, shaping: bool) -> Array
 ```
 
 What each member contributes to the step: higher for lower loss, mean zero.
+
+### `whitened_realnvp_forward`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L299)
+
+```python
+whitened_realnvp_forward(
+    layers: tuple[RealNVPLayerParams, ...],
+    theta_min: Array,
+    theta_widths: Array,
+    w_inv: Array,
+    rotation: Array,
+    theta: Array,
+    scale_clip: float = 2.0,
+) -> Array
+```
+
+Zero-closure forward map theta -> eta for a single 4D vector.
+
+### `whitened_realnvp_forward_and_logdet`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L268)
+
+```python
+whitened_realnvp_forward_and_logdet(
+    layers: tuple[RealNVPLayerParams, ...],
+    theta_min: Array,
+    theta_widths: Array,
+    w_inv: Array,
+    rotation: Array,
+    log_abs_det_linear: Array,
+    theta: Array,
+    scale_clip: float = 2.0,
+) -> tuple[Array, Array]
+```
+
+Zero-closure forward map theta -> (eta, exact pointwise log|det d eta / d theta|).
+
+### `whitened_realnvp_inverse`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L322)
+
+```python
+whitened_realnvp_inverse(
+    layers: tuple[RealNVPLayerParams, ...],
+    theta_min: Array,
+    theta_widths: Array,
+    w_mat: Array,
+    rotation: Array,
+    eta: Array,
+    scale_clip: float = 2.0,
+) -> Array
+```
+
+Exact analytic inverse map eta -> theta reversing rotation, whitening, and couplings.
+
+### `WhitenedRealNVPModel`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/fisher_flattening.py#L58)
+
+```python
+WhitenedRealNVPModel(
+    layers: ForwardRef('tuple[RealNVPLayerParams, ...]'),
+    theta_min: ForwardRef('Array'),
+    theta_widths: ForwardRef('Array'),
+    w_inv: ForwardRef('Array'),
+    w_mat: ForwardRef('Array'),
+    rotation: ForwardRef('Array'),
+    log_abs_det_linear: ForwardRef('Array'),
+    scale_clip: ForwardRef('float'),
+)
+```
+
+Pure functional FP64 state of a 4-layer WhitenedRealNVP diffeomorphism.
 
 ### `zero_gradient_report`
 

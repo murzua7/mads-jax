@@ -14,6 +14,7 @@ reviewed on a machine without it.
 | [`AgentType`](#agenttype) | dataclass | A kind of agent. |
 | [`Claim`](#claim) | dataclass | An expected causal link between two observable quantities. |
 | [`ConservedGroup`](#conservedgroup) | dataclass | Stocks whose total no internal flow changes. |
+| [`CounterpartSpec`](#counterpartspec) | dataclass | Funded stock or flow counterpart perturbed alongside a cause to preserve Tier-0 balance. |
 | [`CoverageReport`](#coveragereport) | dataclass | Separate goal-ontology coverage report (never blended with empirical accuracy). |
 | [`Credential`](#credential) | dataclass | A rank on the credential ladder and the source that earns it. |
 | [`Declaration`](#declaration) | dataclass | The tier metadata every tiered entry carries. |
@@ -39,10 +40,12 @@ reviewed on a machine without it.
 | [`Opening`](#opening) | dataclass | How the opening state is built: sources, vintage and imputations. |
 | [`PARAM_CHANNELS`](#param_channels) | constant |  |
 | [`Quantity`](#quantity) | dataclass | A field held by an agent type or by a relation's edges. |
+| [`RegimeScope`](#regimescope) | dataclass | Explicit regime condition and horizon scope; unmatched regimes fail closed by default. |
 | [`Regularity`](#regularity) | dataclass | A pattern used as a validation target or declared soft penalty. |
 | [`REGULARITY_KINDS`](#regularity_kinds) | constant |  |
 | [`REGULARITY_ROLES`](#regularity_roles) | constant |  |
 | [`Relation`](#relation) | dataclass | A kind of edge between two agent types, with a fixed number of edge slots. |
+| [`SourceAnchor`](#sourceanchor) | dataclass | Verbatim provenance span tying a literature claim or regularity to a local source. |
 | [`validate_dependency_order`](#validate_dependency_order) | function | Return True iff adding elements in `ordered_additions` respects the goal DAG. |
 | [`Validity`](#validity) | dataclass | The dates over which a Tier-1 fact holds, and the regime it belongs to. |
 
@@ -81,10 +84,20 @@ comes from, for example data or an assumption, with its source.
 
 ### `Claim`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L266)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L298)
 
 ```python
-Claim(name: str, cause: str, effect: str, sign: str, lag: str, declaration: Declaration)
+Claim(
+    name: str,
+    cause: str,
+    effect: str,
+    sign: str,
+    lag: str,
+    declaration: Declaration,
+    source_anchor: SourceAnchor | None = None,
+    counterpart: CounterpartSpec | None = None,
+    regime_scope: RegimeScope | None = None,
+)
 ```
 
 An expected causal link between two observable quantities.
@@ -100,6 +113,9 @@ Each end is an observation name, `sum(<quantity path>)` or
 | `sign` | `str` | *required* |
 | `lag` | `str` | *required* |
 | `declaration` | `Declaration` | *required* |
+| `source_anchor` | `SourceAnchor | None` | `None` |
+| `counterpart` | `CounterpartSpec | None` | `None` |
+| `regime_scope` | `RegimeScope | None` | `None` |
 
 ### `ConservedGroup`
 
@@ -122,6 +138,22 @@ Stocks whose total no internal flow changes. A conservation specialization of Ti
 | `members` | `tuple[str, ...]` | *required* |
 | `declaration` | `Declaration` | *required* |
 | `convention` | `str` | `''` |
+
+### `CounterpartSpec`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L256)
+
+```python
+CounterpartSpec(quantity: str, ratio: float = -1.0, description: str = '')
+```
+
+Funded stock or flow counterpart perturbed alongside a cause to preserve Tier-0 balance.
+
+| Field | Type | Default |
+|---|---|---|
+| `quantity` | `str` | *required* |
+| `ratio` | `float` | `-1.0` |
+| `description` | `str` | `''` |
 
 ### `CoverageReport`
 
@@ -559,7 +591,7 @@ INVARIANT_KINDS = ('identity', 'simplex', 'bounds', 'conservation', 'structural'
 
 ### `Issue`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/ontology.py#L70)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/ontology.py#L73)
 
 ```python
 Issue(severity: str, entry: str, message: str)
@@ -676,7 +708,7 @@ attach an explicit list of construction inputs so the check inspects those direc
 
 ### `Ontology`
 
-*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/ontology.py#L114)
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/ontology.py#L117)
 
 ```python
 Ontology(name: str, register: Iterable[str] | None = None)
@@ -719,6 +751,9 @@ claim(
     sign: str,
     lag: str,
     credential: str,
+    source_anchor: SourceAnchor | None = None,
+    counterpart: CounterpartSpec | None = None,
+    regime_scope: RegimeScope | None = None,
 ) -> Claim
 ```
 
@@ -942,6 +977,8 @@ regularity(
     summary: str = 'end',
     role: str = 'held_out',
     kind: str = 'shape',
+    source_anchor: SourceAnchor | None = None,
+    regime_scope: RegimeScope | None = None,
 ) -> Regularity
 ```
 
@@ -968,7 +1005,7 @@ Declare a kind of edge between two agent types. A pooled relation has capacity 0
 
 ### `Opening`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L282)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L317)
 
 ```python
 Opening(
@@ -1042,9 +1079,31 @@ unconserved stock is a named departure, listed by the audit.
 
 *property*
 
+### `RegimeScope`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L265)
+
+```python
+RegimeScope(
+    condition: str,
+    window: str = '',
+    horizon: int | None = None,
+    allow_unmatched: bool = False,
+)
+```
+
+Explicit regime condition and horizon scope; unmatched regimes fail closed by default.
+
+| Field | Type | Default |
+|---|---|---|
+| `condition` | `str` | *required* |
+| `window` | `str` | `''` |
+| `horizon` | `int | None` | `None` |
+| `allow_unmatched` | `bool` | `False` |
+
 ### `Regularity`
 
-*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L245)
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L275)
 
 ```python
 Regularity(
@@ -1056,6 +1115,8 @@ Regularity(
     summary: str = 'end',
     role: str = 'held_out',
     kind: str = 'shape',
+    source_anchor: SourceAnchor | None = None,
+    regime_scope: RegimeScope | None = None,
 )
 ```
 
@@ -1077,6 +1138,8 @@ held-out validation.
 | `summary` | `str` | `'end'` |
 | `role` | `str` | `'held_out'` |
 | `kind` | `str` | `'shape'` |
+| `source_anchor` | `SourceAnchor | None` | `None` |
+| `regime_scope` | `RegimeScope | None` | `None` |
 
 ### `REGULARITY_KINDS`
 
@@ -1136,6 +1199,30 @@ seeded, and a seeded rule names its `seed`.
 | `description` | `str` | `''` |
 | `rule_kind` | `str | None` | `None` |
 | `seed` | `str` | `''` |
+
+### `SourceAnchor`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/ontology/entries.py#L245)
+
+```python
+SourceAnchor(
+    source_id: str,
+    sha256: str = '',
+    start_char: int | None = None,
+    end_char: int | None = None,
+    quote: str = '',
+)
+```
+
+Verbatim provenance span tying a literature claim or regularity to a local source.
+
+| Field | Type | Default |
+|---|---|---|
+| `source_id` | `str` | *required* |
+| `sha256` | `str` | `''` |
+| `start_char` | `int | None` | `None` |
+| `end_char` | `int | None` | `None` |
+| `quote` | `str` | `''` |
 
 ### `validate_dependency_order`
 

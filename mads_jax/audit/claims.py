@@ -303,7 +303,7 @@ def check_claims_irf(
 
     Evaluates each claim across ``param_draws`` and ``horizons`` using sequential
     forward-mode ``jax.jvp`` (avoiding nested ``vmap(jvp)``) paired with finite-amplitude
-    funded counterfactual impulse responses under ``exact()``. Raises ``ValueError``
+    funded counterfactual impulse responses under ``exact()``. Raises ValueError
     loudly on any non-finite input or non-finite rollout output. Declared ``RegimeScope``
     conditions fail closed to ``status="untested_regime"`` unless a matching predicate
     is supplied (or ``allow_unmatched=True``).
