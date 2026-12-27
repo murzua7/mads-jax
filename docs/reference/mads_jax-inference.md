@@ -18,6 +18,7 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`canonical_nonlinearity_basis`](#canonical_nonlinearity_basis) | function | Compute member-independent canonical orthogonal basis R_basis = R_canon R_nl (Appendix B). |
 | [`CategoricalSearch`](#categoricalsearch) | dataclass | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](#centred_ranks) | function | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
+| [`check_nesterov_batch_guard`](#check_nesterov_batch_guard) | function | Guard against Nesterov momentum blowup when Monte Carlo batch size b < O(d). |
 | [`clarke_kink_bundle_probe`](#clarke_kink_bundle_probe) | function | Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink. |
 | [`ClarkeKinkProbeResult`](#clarkekinkproberesult) | dataclass | Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink. |
 | [`classify_convergence_status`](#classify_convergence_status) | function | Classify optimizer exit status without marking a high-gradient plateau converged. |
@@ -25,12 +26,15 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`CMAES`](#cmaes) | dataclass | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
 | [`compute_dataset_fishers`](#compute_dataset_fishers) | function | Compute exact FP64 JVP Fisher matrices across a batch of 4D parameter draws. |
 | [`compute_model_jacobians`](#compute_model_jacobians) | function | Compute batch of exact 4x4 Jacobians J_b = d eta / d theta for a WhitenedRealNVPModel. |
+| [`diagnose_normal_gradient_attenuation`](#diagnose_normal_gradient_attenuation) | function | Compare unrolled LM projection gradients against detached PAL pre-projection gradients. |
 | [`Eggroll`](#eggroll) | dataclass | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
 | [`evaluate_flattening_metrics`](#evaluate_flattening_metrics) | function | Evaluate Fisher condition-number reduction, Eq. |
 | [`exact_jvp_fisher`](#exact_jvp_fisher) | function | Exact Gauss-Newton Fisher matrix F(theta) = J^T Sigma_obs^{-1} J via scan_jvp_jacobian. |
 | [`FlatteningMetrics`](#flatteningmetrics) | dataclass | Summary metrics for raw vs flattened Fisher geometry and exact invertibility. |
 | [`HybridState`](#hybridstate) | dataclass | HybridState(grad_params: 'PyTree', opt_state: 'PyTree', search_state: 'Any'). |
 | [`init_hybrid`](#init_hybrid) | function | The starting state: the optimiser's state for the gradient set, the strategy's for the searched set. |
+| [`init_pal_weights`](#init_pal_weights) | function | Initialize non-negative PAL penalty weights (Aebersold et al., Eq. |
+| [`init_price_stl_state`](#init_price_stl_state) | function | Validate and initialize Algorithm 3 Price-STL-proj state inside K_C. |
 | [`IntegerSearch`](#integersearch) | dataclass | Evolution strategies on a continuous mean, with every member evaluated at an integer. |
 | [`jacobian_procrustes_align`](#jacobian_procrustes_align) | function | Solve Jacobian orthogonal Procrustes Eq. |
 | [`lm_refit`](#lm_refit) | function | Levenberg-Marquardt on the gradient set with the searched set fixed at `searched`. |
@@ -38,7 +42,22 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`make_hybrid_step`](#make_hybrid_step) | function | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](#make_lm_hybrid_step) | function | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
 | [`merge_shard_results`](#merge_shard_results) | function | Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards. |
+| [`NesterovBatchGuardReport`](#nesterovbatchguardreport) | dataclass | Decision record for the Park et al. |
+| [`NormalGradientAttenuationReport`](#normalgradientattenuationreport) | dataclass | Comparison of normal-subspace objective gradients under unrolled LM vs detached PAL. |
 | [`OpenES`](#openes) | dataclass | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`paired_gvi_gradient`](#paired_gvi_gradient) | function | Second-order paired GVI gradient estimator G_paired (Park et al., Proposition C.5). |
+| [`paired_prox_cov_update`](#paired_prox_cov_update) | function | Closed-form Cholesky proximal covariance update (Park et al., Proposition C.2). |
+| [`paired_prox_gvi_step`](#paired_prox_gvi_step) | function | One Algorithm 2 Cholesky proximal GVI step with paired gradient estimator. |
+| [`PairedProxState`](#pairedproxstate) | class | State of Algorithm 2 Cholesky proximal acceleration (Park et al., 2027). |
+| [`pal_loss`](#pal_loss) | function | Scalar Projection-Adaptive Loss (Aebersold et al., Eq. |
+| [`pal_loss_with_aux`](#pal_loss_with_aux) | function | Compute Projection-Adaptive Loss (Eq. |
+| [`pal_update_weights`](#pal_update_weights) | function | Log-gap adaptive penalty update (Aebersold et al., Eq. |
+| [`PALStepAux`](#palstepaux) | class | Auxiliary detached repair diagnostics returned by pal_loss_with_aux. |
+| [`PALWeights`](#palweights) | class | Adaptive log-gap penalty multipliers for Projection-Adaptive Loss (Eq. |
+| [`price_stl_gradient`](#price_stl_gradient) | function | Price-STL symmetric-root gradient estimator (Park et al., Section 4.2). |
+| [`price_stl_proj_step`](#price_stl_proj_step) | function | One Algorithm 3 Price-STL-proj Gaussian variational inference step (Park et al., 2027). |
+| [`PriceSTLState`](#pricestlstate) | class | State of Algorithm 3 projected symmetric-root GVI (Park et al., 2027). |
+| [`project_spd_box`](#project_spd_box) | function | Euclidean spectral projection P_{K_C} onto [1/(2 sqrt(beta)) I, 2/sqrt(alpha) I]. |
 | [`projected_lbfgs_direction`](#projected_lbfgs_direction) | function | Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction. |
 | [`RealNVPLayerParams`](#realnvplayerparams) | class | Trainable FP64 weights for one 2-vs-2 affine coupling layer. |
 | [`run_batched_tr_lm_pool`](#run_batched_tr_lm_pool) | function | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
@@ -53,6 +72,8 @@ Training: gradient-free search strategies, and hybrid gradient plus gradient-fre
 | [`whitened_realnvp_forward_and_logdet`](#whitened_realnvp_forward_and_logdet) | function | Zero-closure forward map theta -> (eta, exact pointwise log|det d eta / d theta|). |
 | [`whitened_realnvp_inverse`](#whitened_realnvp_inverse) | function | Exact analytic inverse map eta -> theta reversing rotation, whitening, and couplings. |
 | [`WhitenedRealNVPModel`](#whitenedrealnvpmodel) | class | Pure functional FP64 state of a 4-layer WhitenedRealNVP diffeomorphism. |
+| [`yamashita_fukushima_lm_step`](#yamashita_fukushima_lm_step) | function | Single-step Yamashita-Fukushima damped LM constraint repair (Aebersold et al., Eq. |
+| [`yamashita_fukushima_project`](#yamashita_fukushima_project) | function | Multi-step Yamashita-Fukushima damped LM inference projection via lax.scan. |
 | [`zero_gradient_report`](#zero_gradient_report) | function | Gradient-set leaves whose gradient is exactly zero for every member, with the cause. |
 
 ## Reference
@@ -377,6 +398,33 @@ centred_ranks(losses: Array) -> Array
 
 Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5.
 
+### `check_nesterov_batch_guard`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L998)
+
+```python
+check_nesterov_batch_guard(
+    dim: int,
+    batch_size: int,
+    *,
+    estimator: str = 'stl',
+    accelerated: bool = True,
+    strict: bool = True,
+    practical_stl_scale: float = 1.0,
+) -> NesterovBatchGuardReport
+```
+
+Guard against Nesterov momentum blowup when Monte Carlo batch size b < O(d).
+
+Implements the Park et al. (ICLR 2027) Table 5 and Theorem C.15 safety rule:
+- First-order STL with Nesterov acceleration suffers severe variance amplification when
+  b < O(d) (Table 5 reports ~132x worse KL gap on Banknote at b=64, d=1372 and ~17,800x
+  worse KL gap on Sonar at b=8, d=208; Theorem C.15 proves sufficiency at b >= 8*d + 32).
+- Second-order Price-STL and Paired estimators require constant batch size b >= 16.
+
+When strict is True, raises ValueError on an unsafe accelerated batch configuration;
+when strict is False, returns a report with allowed=False.
+
 ### `clarke_kink_bundle_probe`
 
 *function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/batched_tr_lm.py#L421)
@@ -533,6 +581,30 @@ compute_model_jacobians(model: WhitenedRealNVPModel, thetas: Any) -> Array
 ```
 
 Compute batch of exact 4x4 Jacobians J_b = d eta / d theta for a WhitenedRealNVPModel.
+
+### `diagnose_normal_gradient_attenuation`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L463)
+
+```python
+diagnose_normal_gradient_attenuation(
+    y_hat: Any,
+    objective_fn: Callable[[Array], Array],
+    constraint_fn: Callable[[Array], Array],
+    *,
+    is_ineq: Array | None = None,
+    delta: float = 1.0,
+    lambda_min: float = 1e-06,
+    stall_threshold: float = 0.05,
+    allow_float32: bool = False,
+) -> NormalGradientAttenuationReport
+```
+
+Compare unrolled LM projection gradients against detached PAL pre-projection gradients.
+
+Quantifies the Appendix E normal-direction attenuation factor lambda / (sigma^2 + lambda)
+experienced when differentiating f(y_tilde^{(1)}) through a damped LM projector versus
+differentiating f(y_hat) directly as in PAL.
 
 ### `Eggroll`
 
@@ -724,6 +796,39 @@ init_hybrid(
 The starting state: the optimiser's state for the gradient set, the strategy's for the
 searched set.
 
+### `init_pal_weights`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L190)
+
+```python
+init_pal_weights(
+    num_constraints: int,
+    *,
+    init_w_c: float = 0.0,
+    init_w_d: float = 0.0,
+    allow_float32: bool = False,
+) -> PALWeights
+```
+
+Initialize non-negative PAL penalty weights (Aebersold et al., Eq. 2).
+
+### `init_price_stl_state`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L894)
+
+```python
+init_price_stl_state(
+    m0: Any,
+    c0: Any,
+    *,
+    alpha: float,
+    beta: float,
+    allow_float32: bool = False,
+) -> PriceSTLState
+```
+
+Validate and initialize Algorithm 3 Price-STL-proj state inside K_C.
+
 ### `IntegerSearch`
 
 *dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L295)
@@ -897,6 +1002,90 @@ Merge disjoint metadata or result dictionaries from separate-process multi-GPU s
 Rejects duplicate keys across shards and missing expected keys loudly so multi-GPU
 campaigns never silently overwrite or drop a shard.
 
+### `NesterovBatchGuardReport`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L135)
+
+```python
+NesterovBatchGuardReport(
+    estimator: str,
+    dim: int,
+    batch_size: int,
+    min_required_batch: int,
+    theoretical_stl_batch: int,
+    accelerated: bool,
+    allowed: bool,
+    reason: str,
+)
+```
+
+Decision record for the Park et al. (2027) Table 5 Nesterov small-batch guardrail.
+
+| Field | Type | Default |
+|---|---|---|
+| `estimator` | `str` | *required* |
+| `dim` | `int` | *required* |
+| `batch_size` | `int` | *required* |
+| `min_required_batch` | `int` | *required* |
+| `theoretical_stl_batch` | `int` | *required* |
+| `accelerated` | `bool` | *required* |
+| `allowed` | `bool` | *required* |
+| `reason` | `str` | *required* |
+
+#### `NesterovBatchGuardReport.to_dict`
+
+```python
+to_dict(self) -> dict[str, str | int | bool]
+```
+
+Serialize guard decision to a plain JSON-compatible dictionary.
+
+### `NormalGradientAttenuationReport`
+
+*dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L100)
+
+```python
+NormalGradientAttenuationReport(
+    damping: float,
+    sigma_min: float,
+    sigma_max: float,
+    theoretical_attenuation_min: float,
+    theoretical_attenuation_max: float,
+    normal_grad_unrolled_norm: float,
+    normal_grad_detached_norm: float,
+    observed_normal_attenuation: float,
+    tangent_grad_unrolled_norm: float,
+    tangent_grad_detached_norm: float,
+    tangent_grad_ratio: float,
+    stall_detected: bool,
+)
+```
+
+Comparison of normal-subspace objective gradients under unrolled LM vs detached PAL.
+
+| Field | Type | Default |
+|---|---|---|
+| `damping` | `float` | *required* |
+| `sigma_min` | `float` | *required* |
+| `sigma_max` | `float` | *required* |
+| `theoretical_attenuation_min` | `float` | *required* |
+| `theoretical_attenuation_max` | `float` | *required* |
+| `normal_grad_unrolled_norm` | `float` | *required* |
+| `normal_grad_detached_norm` | `float` | *required* |
+| `observed_normal_attenuation` | `float` | *required* |
+| `tangent_grad_unrolled_norm` | `float` | *required* |
+| `tangent_grad_detached_norm` | `float` | *required* |
+| `tangent_grad_ratio` | `float` | *required* |
+| `stall_detected` | `bool` | *required* |
+
+#### `NormalGradientAttenuationReport.to_dict`
+
+```python
+to_dict(self) -> dict[str, float | bool]
+```
+
+Serialize diagnostic metrics to a plain JSON-compatible dictionary.
+
 ### `OpenES`
 
 *dataclass* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/search.py#L71)
@@ -975,6 +1164,264 @@ mean(self, state: OpenESState) -> PyTree
 ```python
 tell(self, state: OpenESState, noise: Array, losses: Array) -> OpenESState
 ```
+
+### `paired_gvi_gradient`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L678)
+
+```python
+paired_gvi_gradient(
+    m: Array,
+    l_mat: Array,
+    v_fn: Callable[[Array], Array],
+    xi_batch: Array,
+    zeta_batch: Array,
+    *,
+    allow_float32: bool = False,
+) -> tuple[Array, Array]
+```
+
+Second-order paired GVI gradient estimator G_paired (Park et al., Proposition C.5).
+
+Uses independent standard-normal batches (xi, zeta) and exact Hessians computed via
+scan_jvp_jacobian(grad(v_fn), x) inside lax.scan over the batch (zero nested vmap
+around jvp). Exact with zero variance on quadratic potentials V.
+
+### `paired_prox_cov_update`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L599)
+
+```python
+paired_prox_cov_update(
+    y_mat: Array,
+    eta: float | Array,
+    alpha: float | Array,
+    *,
+    max_iters: int = 40,
+    allow_float32: bool = False,
+) -> Array
+```
+
+Closed-form Cholesky proximal covariance update (Park et al., Proposition C.2).
+
+Solves the strictly convex subproblem on lower-triangular positive-diagonal matrices:
+    min_{L in T^d_{++}, ||L||_F^2 <= d / alpha}  -eta log det(L) + 0.5 ||L - Y||_F^2.
+
+Returns L(0) directly when ||L(0)||_F^2 <= d / alpha, and otherwise finds the unique
+multiplier gamma > 0 with ||L(gamma)||_F^2 = d / alpha via fixed-iteration safeguarded
+Newton-bisection in lax.scan (jit-, vmap-, and reverse-mode jax.grad-compatible).
+
+### `paired_prox_gvi_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L741)
+
+```python
+paired_prox_gvi_step(
+    state: PairedProxState,
+    v_fn: Callable[[Array], Array],
+    xi_batch: Array,
+    zeta_batch: Array,
+    *,
+    alpha: float,
+    beta: float,
+    accelerated: bool = True,
+    eta: float | None = None,
+    rho: float | None = None,
+    allow_float32: bool = False,
+) -> PairedProxState
+```
+
+One Algorithm 2 Cholesky proximal GVI step with paired gradient estimator.
+
+### `PairedProxState`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L80)
+
+```python
+PairedProxState(
+    m: ForwardRef('Array'),
+    l_mat: ForwardRef('Array'),
+    y_m: ForwardRef('Array'),
+    y_l: ForwardRef('Array'),
+)
+```
+
+State of Algorithm 2 Cholesky proximal acceleration (Park et al., 2027).
+
+### `pal_loss`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L379)
+
+```python
+pal_loss(
+    y_hat: Array,
+    objective_fn: Callable[[Array], Array],
+    constraint_fn: Callable[[Array], Array],
+    weights: PALWeights,
+    *,
+    is_ineq: Array | None = None,
+    delta: float = 1.0,
+    lambda_min: float = 1e-06,
+    allow_float32: bool = False,
+) -> Array
+```
+
+Scalar Projection-Adaptive Loss (Aebersold et al., Eq. 1) for direct jax.grad calls.
+
+### `pal_loss_with_aux`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L313)
+
+```python
+pal_loss_with_aux(
+    y_hat: Array,
+    objective_fn: Callable[[Array], Array],
+    constraint_fn: Callable[[Array], Array],
+    weights: PALWeights,
+    *,
+    is_ineq: Array | None = None,
+    delta: float = 1.0,
+    lambda_min: float = 1e-06,
+    allow_float32: bool = False,
+) -> tuple[Array, PALStepAux]
+```
+
+Compute Projection-Adaptive Loss (Eq. 1) and detached single-step repair metrics.
+
+L(y_hat, sg(y_tilde)) = f(y_hat) + sum_k w_c,k c_k(y_hat) + w_d ||y_hat - sg(y_tilde)||_2,
+where y_tilde is a single detached Yamashita-Fukushima damped LM projection step.
+
+### `pal_update_weights`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L404)
+
+```python
+pal_update_weights(
+    weights: PALWeights,
+    r1: Array,
+    displacement: Array,
+    *,
+    tau_c: float = 0.0001,
+    tau_d: float = 0.001,
+    gamma: float = 0.01,
+    d_max: float = 2.0,
+    allow_decay: bool = True,
+    log_eps: float = 1e-30,
+    allow_float32: bool = False,
+) -> PALWeights
+```
+
+Log-gap adaptive penalty update (Aebersold et al., Eq. 2).
+
+w_c <- max(0, w_c + gamma * min(log10(R1 / tau_c), D_max))
+w_d <- max(0, w_d + gamma * min(log10(||Delta y|| / tau_d), D_max))
+
+Setting allow_decay=False reproduces the Appendix N.2 monotone-only safeguard against
+multiplier oscillations. Propagates NaN loudly on any non-finite inputs.
+
+### `PALStepAux`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L71)
+
+```python
+PALStepAux(
+    y_repaired: ForwardRef('Array'),
+    r1: ForwardRef('Array'),
+    displacement: ForwardRef('Array'),
+    damping: ForwardRef('Array'),
+)
+```
+
+Auxiliary detached repair diagnostics returned by pal_loss_with_aux.
+
+### `PALWeights`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L64)
+
+```python
+PALWeights(w_c: ForwardRef('Array'), w_d: ForwardRef('Array'))
+```
+
+Adaptive log-gap penalty multipliers for Projection-Adaptive Loss (Eq. 2).
+
+### `price_stl_gradient`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L838)
+
+```python
+price_stl_gradient(
+    m: Array,
+    c_mat: Array,
+    v_fn: Callable[[Array], Array],
+    xi_batch: Array,
+    *,
+    allow_float32: bool = False,
+) -> tuple[Array, Array]
+```
+
+Price-STL symmetric-root gradient estimator (Park et al., Section 4.2).
+
+G_Price-STL(m, C; xi) = (grad V(m + C xi) - C^{-1} xi, sym(grad^2 V(m + C xi) C) - C^{-1}).
+Hessians are computed with scan_jvp_jacobian inside lax.scan over the batch.
+
+### `price_stl_proj_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L925)
+
+```python
+price_stl_proj_step(
+    state: PriceSTLState,
+    v_fn: Callable[[Array], Array],
+    xi_batch: Array,
+    *,
+    alpha: float,
+    beta: float,
+    accelerated: bool = True,
+    eta: float | None = None,
+    s_param: float | None = None,
+    allow_float32: bool = False,
+) -> PriceSTLState
+```
+
+One Algorithm 3 Price-STL-proj Gaussian variational inference step (Park et al., 2027).
+
+With default Theorem C.15 parameters s = sqrt(15 * kappa) and eta = 1 / (15 * beta):
+    x_{k+1} = P_{K_C}(y_k - eta * g_k)
+    v_{k+1} = P_{K_C}((1 - 1/s) v_k + (1/s) y_k - (1 / (alpha * s)) g_k)
+    y_{k+1} = (x_{k+1} + (1/s) v_{k+1}) / (1 + 1/s).
+
+### `PriceSTLState`
+
+*class* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L89)
+
+```python
+PriceSTLState(
+    m: ForwardRef('Array'),
+    c_mat: ForwardRef('Array'),
+    v_m: ForwardRef('Array'),
+    v_c: ForwardRef('Array'),
+    y_m: ForwardRef('Array'),
+    y_c: ForwardRef('Array'),
+)
+```
+
+State of Algorithm 3 projected symmetric-root GVI (Park et al., 2027).
+
+### `project_spd_box`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L798)
+
+```python
+project_spd_box(
+    c_mat: Array,
+    alpha: float | Array,
+    beta: float | Array,
+    *,
+    allow_float32: bool = False,
+) -> Array
+```
+
+Euclidean spectral projection P_{K_C} onto [1/(2 sqrt(beta)) I, 2/sqrt(alpha) I].
 
 ### `projected_lbfgs_direction`
 
@@ -1254,6 +1701,53 @@ WhitenedRealNVPModel(
 ```
 
 Pure functional FP64 state of a 4-layer WhitenedRealNVP diffeomorphism.
+
+### `yamashita_fukushima_lm_step`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L218)
+
+```python
+yamashita_fukushima_lm_step(
+    y_hat: Array,
+    constraint_fn: Callable[[Array], Array],
+    *,
+    is_ineq: Array | None = None,
+    delta: float = 1.0,
+    lambda_min: float = 1e-06,
+    detach: bool = True,
+    allow_float32: bool = False,
+) -> tuple[Array, Array]
+```
+
+Single-step Yamashita-Fukushima damped LM constraint repair (Aebersold et al., Eq. 8).
+
+Computes active Jacobian J_A via sequential lax.scan forward-mode JVPs (scan_jvp_jacobian),
+residual damping lambda = max(delta * ||c_A||^2, lambda_min), and linear step
+y_tilde = y_hat - J_A^T (J_A J_A^T + lambda I)^{-1} c_A.
+
+When detach is True (default for PAL training), applies jax.lax.stop_gradient to the
+repaired point and damping so gradients never flow through the projector. Non-finite
+inputs propagate NaN loudly without masking.
+
+### `yamashita_fukushima_project`
+
+*function* [source](https://github.com/murzua7/mads-jax/blob/main/mads_jax/inference/constraint_repair.py#L277)
+
+```python
+yamashita_fukushima_project(
+    y_init: Array,
+    constraint_fn: Callable[[Array], Array],
+    *,
+    n_steps: int = 10,
+    is_ineq: Array | None = None,
+    delta: float = 1.0,
+    lambda_min: float = 1e-06,
+    detach: bool = True,
+    allow_float32: bool = False,
+) -> Array
+```
+
+Multi-step Yamashita-Fukushima damped LM inference projection via lax.scan.
 
 ### `zero_gradient_report`
 

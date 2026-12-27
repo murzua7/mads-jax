@@ -209,6 +209,7 @@ to the source.
 | [`canonical_nonlinearity_basis`](mads_jax-inference.md#canonical_nonlinearity_basis) | Compute member-independent canonical orthogonal basis R_basis = R_canon R_nl (Appendix B). |
 | [`CategoricalSearch`](mads_jax-inference.md#categoricalsearch) | A categorical distribution over each choice, trained by the score-function estimate. |
 | [`centred_ranks`](mads_jax-inference.md#centred_ranks) | Utilities in [-0.5, 0.5]: the lowest loss gets +0.5 and the highest -0.5. |
+| [`check_nesterov_batch_guard`](mads_jax-inference.md#check_nesterov_batch_guard) | Guard against Nesterov momentum blowup when Monte Carlo batch size b < O(d). |
 | [`clarke_kink_bundle_probe`](mads_jax-inference.md#clarke_kink_bundle_probe) | Evaluate a two-point Wolfe Clarke subdifferential bundle across a piecewise-linear kink. |
 | [`ClarkeKinkProbeResult`](mads_jax-inference.md#clarkekinkproberesult) | Outcome of a two-point Wolfe bundle probe across a piecewise-linear kink. |
 | [`classify_convergence_status`](mads_jax-inference.md#classify_convergence_status) | Classify optimizer exit status without marking a high-gradient plateau converged. |
@@ -216,12 +217,15 @@ to the source.
 | [`CMAES`](mads_jax-inference.md#cmaes) | CMA-ES with Hansen's default constants, draws and ranking (host strategy; see module). |
 | [`compute_dataset_fishers`](mads_jax-inference.md#compute_dataset_fishers) | Compute exact FP64 JVP Fisher matrices across a batch of 4D parameter draws. |
 | [`compute_model_jacobians`](mads_jax-inference.md#compute_model_jacobians) | Compute batch of exact 4x4 Jacobians J_b = d eta / d theta for a WhitenedRealNVPModel. |
+| [`diagnose_normal_gradient_attenuation`](mads_jax-inference.md#diagnose_normal_gradient_attenuation) | Compare unrolled LM projection gradients against detached PAL pre-projection gradients. |
 | [`Eggroll`](mads_jax-inference.md#eggroll) | Low-rank evolution strategies for matrix parameters (EGGROLL, Sarkar et al. |
 | [`evaluate_flattening_metrics`](mads_jax-inference.md#evaluate_flattening_metrics) | Evaluate Fisher condition-number reduction, Eq. |
 | [`exact_jvp_fisher`](mads_jax-inference.md#exact_jvp_fisher) | Exact Gauss-Newton Fisher matrix F(theta) = J^T Sigma_obs^{-1} J via scan_jvp_jacobian. |
 | [`FlatteningMetrics`](mads_jax-inference.md#flatteningmetrics) | Summary metrics for raw vs flattened Fisher geometry and exact invertibility. |
 | [`HybridState`](mads_jax-inference.md#hybridstate) | HybridState(grad_params: 'PyTree', opt_state: 'PyTree', search_state: 'Any'). |
 | [`init_hybrid`](mads_jax-inference.md#init_hybrid) | The starting state: the optimiser's state for the gradient set, the strategy's for the searched set. |
+| [`init_pal_weights`](mads_jax-inference.md#init_pal_weights) | Initialize non-negative PAL penalty weights (Aebersold et al., Eq. |
+| [`init_price_stl_state`](mads_jax-inference.md#init_price_stl_state) | Validate and initialize Algorithm 3 Price-STL-proj state inside K_C. |
 | [`IntegerSearch`](mads_jax-inference.md#integersearch) | Evolution strategies on a continuous mean, with every member evaluated at an integer. |
 | [`jacobian_procrustes_align`](mads_jax-inference.md#jacobian_procrustes_align) | Solve Jacobian orthogonal Procrustes Eq. |
 | [`lm_refit`](mads_jax-inference.md#lm_refit) | Levenberg-Marquardt on the gradient set with the searched set fixed at `searched`. |
@@ -229,7 +233,22 @@ to the source.
 | [`make_hybrid_step`](mads_jax-inference.md#make_hybrid_step) | A compiled step that trains the gradient set and the searched set together. |
 | [`make_lm_hybrid_step`](mads_jax-inference.md#make_lm_hybrid_step) | A hybrid step whose gradient half is Levenberg-Marquardt on residuals, as DABS's trainer. |
 | [`merge_shard_results`](mads_jax-inference.md#merge_shard_results) | Merge disjoint metadata or result dictionaries from separate-process multi-GPU shards. |
+| [`NesterovBatchGuardReport`](mads_jax-inference.md#nesterovbatchguardreport) | Decision record for the Park et al. |
+| [`NormalGradientAttenuationReport`](mads_jax-inference.md#normalgradientattenuationreport) | Comparison of normal-subspace objective gradients under unrolled LM vs detached PAL. |
 | [`OpenES`](mads_jax-inference.md#openes) | Gaussian evolution strategies with antithetic pairs (Salimans et al. |
+| [`paired_gvi_gradient`](mads_jax-inference.md#paired_gvi_gradient) | Second-order paired GVI gradient estimator G_paired (Park et al., Proposition C.5). |
+| [`paired_prox_cov_update`](mads_jax-inference.md#paired_prox_cov_update) | Closed-form Cholesky proximal covariance update (Park et al., Proposition C.2). |
+| [`paired_prox_gvi_step`](mads_jax-inference.md#paired_prox_gvi_step) | One Algorithm 2 Cholesky proximal GVI step with paired gradient estimator. |
+| [`PairedProxState`](mads_jax-inference.md#pairedproxstate) | State of Algorithm 2 Cholesky proximal acceleration (Park et al., 2027). |
+| [`pal_loss`](mads_jax-inference.md#pal_loss) | Scalar Projection-Adaptive Loss (Aebersold et al., Eq. |
+| [`pal_loss_with_aux`](mads_jax-inference.md#pal_loss_with_aux) | Compute Projection-Adaptive Loss (Eq. |
+| [`pal_update_weights`](mads_jax-inference.md#pal_update_weights) | Log-gap adaptive penalty update (Aebersold et al., Eq. |
+| [`PALStepAux`](mads_jax-inference.md#palstepaux) | Auxiliary detached repair diagnostics returned by pal_loss_with_aux. |
+| [`PALWeights`](mads_jax-inference.md#palweights) | Adaptive log-gap penalty multipliers for Projection-Adaptive Loss (Eq. |
+| [`price_stl_gradient`](mads_jax-inference.md#price_stl_gradient) | Price-STL symmetric-root gradient estimator (Park et al., Section 4.2). |
+| [`price_stl_proj_step`](mads_jax-inference.md#price_stl_proj_step) | One Algorithm 3 Price-STL-proj Gaussian variational inference step (Park et al., 2027). |
+| [`PriceSTLState`](mads_jax-inference.md#pricestlstate) | State of Algorithm 3 projected symmetric-root GVI (Park et al., 2027). |
+| [`project_spd_box`](mads_jax-inference.md#project_spd_box) | Euclidean spectral projection P_{K_C} onto [1/(2 sqrt(beta)) I, 2/sqrt(alpha) I]. |
 | [`projected_lbfgs_direction`](mads_jax-inference.md#projected_lbfgs_direction) | Compute a full-Gauss-Newton-preconditioned box-projected two-loop L-BFGS step direction. |
 | [`RealNVPLayerParams`](mads_jax-inference.md#realnvplayerparams) | Trainable FP64 weights for one 2-vs-2 affine coupling layer. |
 | [`run_batched_tr_lm_pool`](mads_jax-inference.md#run_batched_tr_lm_pool) | Run an arbitrary queue of TR-LM tasks device-resident with zero-overhead slot refill. |
@@ -244,6 +263,8 @@ to the source.
 | [`whitened_realnvp_forward_and_logdet`](mads_jax-inference.md#whitened_realnvp_forward_and_logdet) | Zero-closure forward map theta -> (eta, exact pointwise log|det d eta / d theta|). |
 | [`whitened_realnvp_inverse`](mads_jax-inference.md#whitened_realnvp_inverse) | Exact analytic inverse map eta -> theta reversing rotation, whitening, and couplings. |
 | [`WhitenedRealNVPModel`](mads_jax-inference.md#whitenedrealnvpmodel) | Pure functional FP64 state of a 4-layer WhitenedRealNVP diffeomorphism. |
+| [`yamashita_fukushima_lm_step`](mads_jax-inference.md#yamashita_fukushima_lm_step) | Single-step Yamashita-Fukushima damped LM constraint repair (Aebersold et al., Eq. |
+| [`yamashita_fukushima_project`](mads_jax-inference.md#yamashita_fukushima_project) | Multi-step Yamashita-Fukushima damped LM inference projection via lax.scan. |
 | [`zero_gradient_report`](mads_jax-inference.md#zero_gradient_report) | Gradient-set leaves whose gradient is exactly zero for every member, with the cause. |
 
 ## [Audit](mads_jax-audit.md)
@@ -255,30 +276,46 @@ to the source.
 | [`ABSENT`](mads_jax-audit.md#absent) | constant |
 | [`Audit`](mads_jax-audit.md#audit) | The audit of one built model. |
 | [`audit`](mads_jax-audit.md#audit) | The model's Table 2 row, its verdict, and every named departure from the class. |
+| [`audit_chaotic_jacobians`](mads_jax-audit.md#audit_chaotic_jacobians) | Run the full 6-metric chaotic Jacobian audit along a trajectory in strict FP64. |
 | [`audit_surrogate_adjoint_amplification`](mads_jax-audit.md#audit_surrogate_adjoint_amplification) | Audit a lifted dynamical surrogate for backward adjoint amplification and small-amp bias. |
+| [`benettin_ftle_kernel`](mads_jax-audit.md#benettin_ftle_kernel) | Finite-time top Lyapunov exponent via Benettin RK4 tangent propagation in lax.scan. |
 | [`BurgersConfig`](mads_jax-audit.md#burgersconfig) | Configuration for the 1D periodic viscous Burgers simulator. |
 | [`certify_k1_adjoint`](mads_jax-audit.md#certify_k1_adjoint) | Certify finite-depth reverse-sweep custom_vjp against unrolled AD and equation IFT. |
 | [`channel_identifiability`](mads_jax-audit.md#channel_identifiability) | Compare aggregate and channel-split Jacobians to detect cancelling opposing channels. |
 | [`ChannelIdentifiability`](mads_jax-audit.md#channelidentifiability) | Aggregate and per-channel identifiability reports flagging opposing-channel cancellation. |
+| [`ChaoticJacobianAudit`](mads_jax-audit.md#chaoticjacobianaudit) | Trajectory-level 6-metric chaotic Jacobian audit report. |
 | [`check_claims`](mads_jax-audit.md#check_claims) | Every claim of the model's ontology, read at sampled states along a trajectory. |
 | [`check_claims_irf`](mads_jax-audit.md#check_claims_irf) | Check ontology claims with FP64 multi-horizon funded IRFs and forward-mode JVP. |
 | [`check_tier2_disjointness`](mads_jax-audit.md#check_tier2_disjointness) | Verify Tier-2a soft penalties and Tier-2b held-out targets are strictly disjoint. |
 | [`ClaimResult`](mads_jax-audit.md#claimresult) | ClaimResult(claim: 'str', sign: 'str', smooth_agree: 'float', exact_agree: 'float', unknown: 'int', samples: 'int', decided: 'int', exact_unknown: 'int', note: 'str' = 'total derivative: indirect paths included'). |
+| [`compare_confinement_stability`](mads_jax-audit.md#compare_confinement_stability) | Negative control comparing unconfined vs exterior-confined rollout stability. |
+| [`compare_l0_vs_l1_driver_recovery`](mads_jax-audit.md#compare_l0_vs_l1_driver_recovery) | Compare decoupled hard-concrete L0 masking + refit against L1 weight shrinkage. |
 | [`compute_linearized_propagator`](mads_jax-audit.md#compute_linearized_propagator) | Exact FP64 tangent propagator L = dN/dq|_{base_state} via scan_jvp_jacobian. |
+| [`confined_neural_rhs`](mads_jax-audit.md#confined_neural_rhs) | Apply C^1-smooth radial exterior restoring dissipation strictly outside r_safe. |
+| [`ConfinementStabilityReport`](mads_jax-audit.md#confinementstabilityreport) | Negative-control stability comparison between unconfined and confined rollouts. |
 | [`ConvEncoderParams`](mads_jax-audit.md#convencoderparams) | Two-layer periodic 1D tanh convolutional encoder parameters. |
 | [`equation_level_ift_adjoint`](mads_jax-audit.md#equation_level_ift_adjoint) | Compute equation-level IFT adjoint via global Hessian solve at executed state x_star. |
 | [`fit_lifted_operator`](mads_jax-audit.md#fit_lifted_operator) | Train an 8-channel lifted operator via bilevel ridge + multi-step rollout Adam. |
+| [`hard_concrete_l0_mask`](mads_jax-audit.md#hard_concrete_l0_mask) | Decoupled hard-concrete L0 gate mask (Louizos et al., 2018; Boussard et al., Sec. |
+| [`hard_concrete_l0_penalty`](mads_jax-audit.md#hard_concrete_l0_penalty) | Closed-form expected L0 norm sum_j P(z_j > 0) for hard-concrete gates. |
 | [`Identifiability`](mads_jax-audit.md#identifiability) | Identifiability(singular_values: 'np.ndarray[Any, np.dtype[np.float64]]', above_tenth: 'int', names: 'list[str]', weak: 'list[list[tuple[str, float]]]', mechanisms: 'dict[str, str]', scaled: 'bool' = False). |
 | [`identifiability`](mads_jax-audit.md#identifiability) | Singular values of d outputs / d params, and the weakest directions by parameter name. |
 | [`IRFClaimResult`](mads_jax-audit.md#irfclaimresult) | Multi-horizon funded impulse-response and forward-mode JVP sign-compatibility result. |
 | [`K1AdjointCertResult`](mads_jax-audit.md#k1adjointcertresult) | Structured output of the finite-depth adjoint certification gate. |
+| [`L0VsL1ComparisonReport`](mads_jax-audit.md#l0vsl1comparisonreport) | Comparison of decoupled hard-concrete L0 masking + refit against L1 regularization. |
 | [`LiftedOperatorModel`](mads_jax-audit.md#liftedoperatormodel) | Fitted Koopman / SALTO lifted transfer operator in FP64. |
 | [`linked_regularities`](mads_jax-audit.md#linked_regularities) | The regularities that name an observation the model implements. |
+| [`lorenz63_rhs`](mads_jax-audit.md#lorenz63_rhs) | Canonical 3D chaotic Lorenz-63 vector field with constant divergence -(sigma+1+beta). |
+| [`make_confined_rhs`](mads_jax-audit.md#make_confined_rhs) | Return a confined RHS callable wrapping rhs_fn with exterior radial dissipation. |
 | [`make_planted_blowup_surrogate`](mads_jax-audit.md#make_planted_blowup_surrogate) | Plant a high-wavenumber unstable mode into G_full (negative control for audit). |
 | [`model_mechanisms`](mads_jax-audit.md#model_mechanisms) | Each parameter's mechanism (or institution), for the identifiability report. |
 | [`PARTIAL`](mads_jax-audit.md#partial) | constant |
+| [`point_jacobian_metrics`](mads_jax-audit.md#point_jacobian_metrics) | Compute all 6 pointwise Jacobian metrics via scan_jvp_jacobian in strict FP64. |
+| [`PointJacobianMetrics`](mads_jax-audit.md#pointjacobianmetrics) | Six pointwise chaotic Jacobian diagnostics in strict FP64. |
 | [`regularity_sensitivity`](mads_jax-audit.md#regularity_sensitivity) | Compute reverse-mode gradient sensitivity of a regularity metric w.r.t. |
 | [`RegularitySensitivity`](mads_jax-audit.md#regularitysensitivity) | Gradient sensitivity of a Tier-2 regularity with respect to Tier-3 parameters. |
+| [`rk4_rollout_kernel`](mads_jax-audit.md#rk4_rollout_kernel) | Roll out dx/dt = rhs_fn(x) for n_steps with RK4 via lax.scan, returning (n_steps+1, D). |
+| [`rk4_step_kernel`](mads_jax-audit.md#rk4_step_kernel) | Single classical 4th-order Runge-Kutta step in strict FP64. |
 | [`SALTOAdjointAuditResult`](mads_jax-audit.md#saltoadjointauditresult) | Structured output from audit_surrogate_adjoint_amplification. |
 | [`SATISFIED`](mads_jax-audit.md#satisfied) | constant |
 | [`Scan`](mads_jax-audit.md#scan) | The C0 scan of one function: what the audit would find on its differentiated path. |
