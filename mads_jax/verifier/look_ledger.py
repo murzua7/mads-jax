@@ -94,6 +94,14 @@ def score_predictions(
 
     Refuses NaN/Inf deltas fail-closed. Never mutates or rewords the input predictions.
     """
+    if (
+        isinstance(unpredicted_threshold, bool)
+        or not math.isfinite(unpredicted_threshold)
+        or unpredicted_threshold < 0.0
+    ):
+        raise LookLedgerError(
+            f"unpredicted_threshold must be finite and >= 0, got {unpredicted_threshold!r}."
+        )
     for key, val in observed_deltas.items():
         if isinstance(val, bool) or not math.isfinite(val):
             raise LookLedgerError(f"Non-finite observed delta for metric '{key}': {val}.")

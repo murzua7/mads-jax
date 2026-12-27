@@ -73,8 +73,13 @@ register(
 
 
 def _smin_poly(a: Array, b: Array, tau: Array, exact_mode: bool) -> Array:
-    h = jnp.maximum(tau - jnp.abs(a - b), 0.0) / tau
-    return finish(jnp.minimum(a, b), jnp.minimum(a, b) - h * h * tau / 4.0, exact_mode)
+    diff = a - b
+    in_band = jnp.abs(diff) <= tau
+    # Exact algebraic form inside |a - b| <= tau: |a - b| cancels identically, giving exact
+    # C^1 derivative (0.5, 0.5) under jax.grad at the tie a == b.
+    band_val = 0.5 * (a + b) - 0.25 * tau - (diff * diff) / (4.0 * tau)
+    soft = jnp.where(in_band, band_val, jnp.minimum(a, b))
+    return finish(jnp.minimum(a, b), soft, exact_mode)
 
 
 def smin_poly(site: str, a: Array, b: Array, tau: Array) -> Array:
@@ -97,8 +102,11 @@ register(
 
 
 def _smax_poly(a: Array, b: Array, tau: Array, exact_mode: bool) -> Array:
-    h = jnp.maximum(tau - jnp.abs(a - b), 0.0) / tau
-    return finish(jnp.maximum(a, b), jnp.maximum(a, b) + h * h * tau / 4.0, exact_mode)
+    diff = a - b
+    in_band = jnp.abs(diff) <= tau
+    band_val = 0.5 * (a + b) + 0.25 * tau + (diff * diff) / (4.0 * tau)
+    soft = jnp.where(in_band, band_val, jnp.maximum(a, b))
+    return finish(jnp.maximum(a, b), soft, exact_mode)
 
 
 def smax_poly(site: str, a: Array, b: Array, tau: Array) -> Array:

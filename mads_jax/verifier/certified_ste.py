@@ -170,11 +170,15 @@ def verify_certified_ste(
             f"{cfg.vmap_jit_tol:.3e}."
         )
 
-    jit_vmap_diff = max(abs(f_ste_eager - f_ste_jit), abs(f_ste_vmap - f_ste_jit))
-    if jit_vmap_diff > float(cfg.vmap_jit_tol):
-        errors.append(
-            f"STE jit/vmap trace parity violated: {jit_vmap_diff:.3e} > {cfg.vmap_jit_tol:.3e}."
-        )
+    if not (math.isfinite(f_ste_eager) and math.isfinite(f_ste_vmap)):
+        jit_vmap_diff = float("nan")
+        errors.append("Non-finite eager or jax.vmap STE objective during jit/vmap parity check.")
+    else:
+        jit_vmap_diff = max(abs(f_ste_eager - f_ste_jit), abs(f_ste_vmap - f_ste_jit))
+        if jit_vmap_diff > float(cfg.vmap_jit_tol):
+            errors.append(
+                f"STE jit/vmap trace parity violated: {jit_vmap_diff:.3e} > {cfg.vmap_jit_tol:.3e}."
+            )
 
     # 3. Boundary, zero, and discarded-branch reverse-mode gradient finiteness for STE
     boundary_ok = True

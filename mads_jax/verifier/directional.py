@@ -280,16 +280,22 @@ def verify_gradients_directional(
     g_ad_j = grad_jit(theta_j)
 
     f0 = float(f0_jit)
+    f0_eager_f = float(f0_eager)
+    f0_vmap_f = float(f0_vmap)
     g_ad_np = np.asarray(g_ad_j, dtype=np.float64)
     if not (math.isfinite(f0) and bool(np.all(np.isfinite(g_ad_np)))):
         return _fail_report("Non-finite objective value or reverse-mode gradient at theta.")
 
-    jit_vmap_diff = max(abs(float(f0_eager) - f0), abs(float(f0_vmap) - f0))
-    if not math.isfinite(jit_vmap_diff) or jit_vmap_diff > float(cfg.vmap_jit_tol):
-        errors.append(
-            f"jit/vmap trace parity violated: max diff {jit_vmap_diff:.3e} > "
-            f"{cfg.vmap_jit_tol:.3e}."
-        )
+    if not (math.isfinite(f0_eager_f) and math.isfinite(f0_vmap_f)):
+        jit_vmap_diff = float("nan")
+        errors.append("Non-finite eager or jax.vmap objective value during jit/vmap parity check.")
+    else:
+        jit_vmap_diff = max(abs(f0_eager_f - f0), abs(f0_vmap_f - f0))
+        if jit_vmap_diff > float(cfg.vmap_jit_tol):
+            errors.append(
+                f"jit/vmap trace parity violated: max diff {jit_vmap_diff:.3e} > "
+                f"{cfg.vmap_jit_tol:.3e}."
+            )
 
     # 2. Boundary, interior-zero, and discarded-branch reverse-mode gradient finiteness check
     boundary_ok = True
@@ -394,13 +400,13 @@ def verify_gradients_directional(
     sign_flips = 0
     max_rel_err = 0.0
     for k in range(n_probes):
-        if abs(d_fd_loc[k]) > probe_floor:
-            if d_ad[k] * d_fd_loc[k] < 0.0:
+        if max(abs(d_ad[k]), abs(d_fd_loc[k])) > probe_floor:
+            if d_ad[k] * d_fd_loc[k] <= 0.0:
                 sign_flips += 1
             rel_e = abs(d_ad[k] - d_fd_loc[k]) / max(abs(d_fd_loc[k]), 1e-15)
             max_rel_err = max(max_rel_err, rel_e)
 
-    if norm_fd > probe_floor and dir_cos < float(cfg.fd_cosine_min):
+    if max(norm_ad, norm_fd) > probe_floor and dir_cos < float(cfg.fd_cosine_min):
         errors.append(f"Directional cosine {dir_cos:.7f} < required {cfg.fd_cosine_min:.7f}.")
     if sign_flips > 0:
         errors.append(f"Directional local sign flips detected on {sign_flips}/{n_probes} probes.")

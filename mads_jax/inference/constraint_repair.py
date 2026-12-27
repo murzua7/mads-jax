@@ -432,28 +432,49 @@ def pal_update_weights(
     if w_c.shape != r1_arr.shape:
         raise ValueError(f"weights.w_c shape {w_c.shape} must match r1 shape {r1_arr.shape}.")
 
+    tau_c_arr = jnp.asarray(tau_c, dtype=dtype).reshape(())
+    tau_d_arr = jnp.asarray(tau_d, dtype=dtype).reshape(())
+    gamma_arr = jnp.asarray(gamma, dtype=dtype).reshape(())
+    d_max_arr = jnp.asarray(d_max, dtype=dtype).reshape(())
+    log_eps_arr = jnp.asarray(log_eps, dtype=dtype).reshape(())
+
     bad = (
         jnp.any(~jnp.isfinite(w_c))
         | ~jnp.isfinite(w_d)
         | jnp.any(~jnp.isfinite(r1_arr))
         | ~jnp.isfinite(disp_arr)
-        | (tau_c <= 0.0)
-        | (tau_d <= 0.0)
-        | (gamma < 0.0)
+        | ~jnp.isfinite(tau_c_arr)
+        | ~jnp.isfinite(tau_d_arr)
+        | ~jnp.isfinite(gamma_arr)
+        | ~jnp.isfinite(d_max_arr)
+        | ~jnp.isfinite(log_eps_arr)
+        | (tau_c_arr <= 0.0)
+        | (tau_d_arr <= 0.0)
+        | (gamma_arr < 0.0)
+        | (log_eps_arr <= 0.0)
     )
-    safe_r1 = jnp.where(jnp.isfinite(r1_arr), jnp.maximum(r1_arr, log_eps), log_eps)
-    safe_disp = jnp.where(jnp.isfinite(disp_arr), jnp.maximum(disp_arr, log_eps), log_eps)
+    one = jnp.asarray(1.0, dtype)
+    zero = jnp.asarray(0.0, dtype)
+    safe_tau_c = jnp.where(jnp.isfinite(tau_c_arr) & (tau_c_arr > 0.0), tau_c_arr, one)
+    safe_tau_d = jnp.where(jnp.isfinite(tau_d_arr) & (tau_d_arr > 0.0), tau_d_arr, one)
+    safe_gamma = jnp.where(jnp.isfinite(gamma_arr) & (gamma_arr >= 0.0), gamma_arr, zero)
+    safe_d_max = jnp.where(jnp.isfinite(d_max_arr), d_max_arr, one)
+    safe_log_eps = jnp.where(
+        jnp.isfinite(log_eps_arr) & (log_eps_arr > 0.0), log_eps_arr, jnp.asarray(1e-12, dtype)
+    )
+    safe_r1 = jnp.where(jnp.isfinite(r1_arr), jnp.maximum(r1_arr, safe_log_eps), safe_log_eps)
+    safe_disp = jnp.where(jnp.isfinite(disp_arr), jnp.maximum(disp_arr, safe_log_eps), safe_log_eps)
     safe_wc = jnp.where(jnp.isfinite(w_c), w_c, jnp.zeros_like(w_c))
     safe_wd = jnp.where(jnp.isfinite(w_d), w_d, jnp.zeros_like(w_d))
 
-    gap_c = jnp.minimum(jnp.log10(safe_r1 / tau_c), d_max)
-    gap_d = jnp.minimum(jnp.log10(safe_disp / tau_d), d_max)
+    gap_c = jnp.minimum(jnp.log10(safe_r1 / safe_tau_c), safe_d_max)
+    gap_d = jnp.minimum(jnp.log10(safe_disp / safe_tau_d), safe_d_max)
     if not allow_decay:
         gap_c = jnp.maximum(gap_c, jnp.zeros_like(gap_c))
         gap_d = jnp.maximum(gap_d, jnp.zeros_like(gap_d))
 
-    wc_next = jnp.maximum(jnp.zeros_like(safe_wc), safe_wc + gamma * gap_c)
-    wd_next = jnp.maximum(jnp.zeros_like(safe_wd), safe_wd + gamma * gap_d)
+    wc_next = jnp.maximum(jnp.zeros_like(safe_wc), safe_wc + safe_gamma * gap_c)
+    wd_next = jnp.maximum(jnp.zeros_like(safe_wd), safe_wd + safe_gamma * gap_d)
     return PALWeights(
         w_c=jnp.where(bad, jnp.nan, wc_next),
         w_d=jnp.where(bad, jnp.nan, wd_next),
@@ -576,22 +597,25 @@ def _eval_l_gamma(
     denom = 1.0 + gamma
     y_diag = jnp.diag(y_tril)
     disc = jnp.sqrt(y_diag * y_diag + 4.0 * eta * denom)
-    # Cancellation-free positive root for all y_diag in (-inf, +inf).
+    # Double-where guards the discarded neg_root branch against 0/0 when disc == y_diag in FP64.
+    is_pos = y_diag >= 0.0
+    safe_neg_denom = jnp.where(is_pos, jnp.ones_like(disc), disc - y_diag)
     pos_root = (y_diag + disc) / (2.0 * denom)
-    neg_root = (2.0 * eta) / (disc - y_diag)
-    l_diag = jnp.where(y_diag >= 0.0, pos_root, neg_root)
+    neg_root = (2.0 * eta) / safe_neg_denom
+    l_diag = jnp.where(is_pos, pos_root, neg_root)
 
     strict_lower_mask = jnp.tril(jnp.ones((d_dim, d_dim), dtype=jnp.bool_), k=-1)
     l_off = jnp.where(strict_lower_mask, y_tril / denom, jnp.zeros_like(y_tril))
     l_mat = l_off + jnp.diag(l_diag)
 
     off_sq = jnp.sum(l_off * l_off)
-    diag_sq = jnp.sum(l_diag * l_diag)
+    l_diag_sq = l_diag * l_diag
+    diag_sq = jnp.sum(l_diag_sq)
     norm_sq = off_sq + diag_sq
 
-    # Exact derivative from Park et al. Proposition C.2 proof.
+    # Exact derivative from Park et al. Proposition C.2 proof (algebraically division-safe).
     d_off_sq = -2.0 * off_sq / denom
-    d_diag_sq = jnp.sum(-2.0 * (l_diag * l_diag) / (denom + eta / (l_diag * l_diag)))
+    d_diag_sq = jnp.sum(-2.0 * (l_diag_sq * l_diag_sq) / (denom * l_diag_sq + eta))
     d_norm_sq = d_off_sq + d_diag_sq
     return l_mat, norm_sq, d_norm_sq
 
@@ -795,6 +819,56 @@ def paired_prox_gvi_step(
     return PairedProxState(m=m_next, l_mat=l_next, y_m=y_m_next, y_l=y_l_next)
 
 
+@jax.custom_vjp
+def _spectral_clip_spd(c_sym: Array, c_min: Array, c_max: Array) -> Array:
+    """Symmetric spectral box projection V diag(clip(lambda, c_min, c_max)) V^T."""
+    evals, evecs = jnp.linalg.eigh(c_sym)
+    evals_clip = jnp.clip(evals, c_min, c_max)
+    c_proj = (evecs * evals_clip[None, :]) @ evecs.T
+    return 0.5 * (c_proj + c_proj.T)
+
+
+def _spectral_clip_spd_fwd(
+    c_sym: Array, c_min: Array, c_max: Array
+) -> tuple[Array, tuple[Array, Array, Array, Array, Array]]:
+    evals, evecs = jnp.linalg.eigh(c_sym)
+    evals_clip = jnp.clip(evals, c_min, c_max)
+    c_proj = (evecs * evals_clip[None, :]) @ evecs.T
+    c_proj = 0.5 * (c_proj + c_proj.T)
+    return c_proj, (evals, evals_clip, evecs, c_min, c_max)
+
+
+def _spectral_clip_spd_bwd(
+    res: tuple[Array, Array, Array, Array, Array], g_out: Array
+) -> tuple[Array, Array, Array]:
+    evals, evals_clip, evecs, c_min, c_max = res
+    g_sym = 0.5 * (g_out + g_out.T)
+    g_eig = evecs.T @ g_sym @ evecs
+
+    # Daleckii-Krein / Loewner divided-difference matrix stays finite at repeated eigenvalues.
+    diff_lam = evals[:, None] - evals[None, :]
+    diff_phi = evals_clip[:, None] - evals_clip[None, :]
+    close = jnp.abs(diff_lam) <= 1e-12
+    safe_diff = jnp.where(close, jnp.ones_like(diff_lam), diff_lam)
+    mid_lam = 0.5 * (evals[:, None] + evals[None, :])
+    in_interior = (mid_lam > c_min) & (mid_lam < c_max)
+    loewner = jnp.where(
+        close,
+        jnp.where(in_interior, jnp.ones_like(diff_lam), jnp.zeros_like(diff_lam)),
+        diff_phi / safe_diff,
+    )
+    g_c = evecs @ (loewner * g_eig) @ evecs.T
+    g_c = 0.5 * (g_c + g_c.T)
+
+    diag_g = jnp.diag(g_eig)
+    g_cmin = jnp.sum(jnp.where(evals < c_min, diag_g, jnp.zeros_like(diag_g)))
+    g_cmax = jnp.sum(jnp.where(evals > c_max, diag_g, jnp.zeros_like(diag_g)))
+    return g_c, g_cmin, g_cmax
+
+
+_spectral_clip_spd.defvjp(_spectral_clip_spd_fwd, _spectral_clip_spd_bwd)
+
+
 def project_spd_box(
     c_mat: Array,
     alpha: float | Array,
@@ -828,10 +902,7 @@ def project_spd_box(
 
     c_min = 1.0 / (2.0 * jnp.sqrt(safe_beta))
     c_max = 2.0 / jnp.sqrt(safe_alpha)
-    evals, evecs = jnp.linalg.eigh(safe_c)
-    evals_clip = jnp.clip(evals, c_min, c_max)
-    c_proj = (evecs * evals_clip[None, :]) @ evecs.T
-    c_proj = 0.5 * (c_proj + c_proj.T)
+    c_proj = _spectral_clip_spd(safe_c, c_min, c_max)
     return jnp.where(bad | jnp.any(~jnp.isfinite(c_proj)), jnp.nan, c_proj)
 
 
@@ -1073,6 +1144,24 @@ def check_nesterov_batch_guard(
         reason = (
             f"Refused Nesterov momentum on {est} GVI with batch_size={batch_size} < "
             f"{MIN_PRICE_STL_BATCH} (Park et al., 2027 Section 4.2 requires b_Price >= 16)."
+        )
+        if strict:
+            raise ValueError(reason)
+        return NesterovBatchGuardReport(
+            estimator=est,
+            dim=dim,
+            batch_size=batch_size,
+            min_required_batch=min_req,
+            theoretical_stl_batch=theoretical_stl,
+            accelerated=True,
+            allowed=False,
+            reason=reason,
+        )
+
+    if est == "fd" and batch_size < min_req:
+        reason = (
+            f"Refused Nesterov momentum on finite-difference (fd) GVI with "
+            f"batch_size={batch_size} < {min_req} (dim + 1 for dim={dim})."
         )
         if strict:
             raise ValueError(reason)

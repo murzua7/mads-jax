@@ -242,21 +242,31 @@ class IRFClaimResult:
 
 
 def _counterpart_direction(
-    model: BuiltModel, st: Any, cp: CounterpartSpec
+    model: BuiltModel, st: Any, cp: CounterpartSpec, cause_dir: Any
 ) -> tuple[str, str, Any]:
-    """Resolve funded counterpart (holder, quantity, unit perturbation direction)."""
+    """Resolve funded counterpart (holder, quantity, mass-matched perturbation direction).
+
+    Matches the total sum of the counterpart perturbation to ``sum(cause_dir)`` whenever both
+    sums are non-zero, so a ``ratio=-1.0`` funded shock preserves Tier-0 stock totals even when
+    cause and counterpart live on agent types with different capacities.
+    """
     if cp.quantity in model.ontology.quantities:
         cp_holder, cp_q = cp.quantity.split(".")
         arr = _read(model, st, cp.quantity)
-        ones = jnp.ones_like(arr, dtype=jnp.float64)
-        norm = jnp.maximum(jnp.linalg.norm(ones), 1e-300)
-        return cp_holder, cp_q, ones / norm
-    cp_holder, cp_q, cp_fn = _end(model, cp.quantity)
-    grad_cp = jax.grad(
-        lambda x, s=st, f=cp_fn, h=cp_holder, q=cp_q: f(_with(model, s, h, q, x))
-    )(_read(model, st, f"{cp_holder}.{cp_q}"))
-    norm = jnp.maximum(jnp.linalg.norm(grad_cp), 1e-300)
-    return cp_holder, cp_q, grad_cp / norm
+        cp_weights = jnp.ones_like(arr, dtype=jnp.float64)
+    else:
+        cp_holder, cp_q, cp_fn = _end(model, cp.quantity)
+        cp_weights = jax.grad(
+            lambda x, s=st, f=cp_fn, h=cp_holder, q=cp_q: f(_with(model, s, h, q, x))
+        )(_read(model, st, f"{cp_holder}.{cp_q}"))
+
+    cause_sum = jnp.sum(cause_dir)
+    cp_sum = jnp.sum(cp_weights)
+    use_mass_match = (jnp.abs(cause_sum) > 1e-12) & (jnp.abs(cp_sum) > 1e-12)
+    safe_cp_sum = jnp.where(use_mass_match, cp_sum, jnp.asarray(1.0, dtype=jnp.float64))
+    l2_norm = jnp.maximum(jnp.linalg.norm(cp_weights), 1e-300)
+    cp_dir = jnp.where(use_mass_match, cp_weights * (cause_sum / safe_cp_sum), cp_weights / l2_norm)
+    return cp_holder, cp_q, cp_dir
 
 
 def _apply_funded_shock(
@@ -402,7 +412,7 @@ def check_claims_irf(
             cp_resolved = (
                 None
                 if claim.counterpart is None
-                else _counterpart_direction(model, st_t, claim.counterpart)
+                else _counterpart_direction(model, st_t, claim.counterpart, c_dir)
             )
 
             def rollout_effects(
