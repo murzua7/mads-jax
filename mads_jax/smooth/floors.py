@@ -200,4 +200,51 @@ register(
     ),
 )
 
-__all__ = ["clip", "piecewise_linear", "relu", "relu_quadratic", "relu_square", "relu_swish"]
+def bounded_exp_tanh_floor(
+    h: Array,
+    *,
+    r_ref: float = 1e-3,
+    s: float = 6.0,
+    kappa_min: float = 0.0,
+    depth: Array | None = None,
+    h_min: float = 10.0,
+) -> Array:
+    """Strictly positive, finitely bounded drag/dissipation floor (HCTide Eqs. 4-5).
+
+    Computes ``r_ref * exp(s * tanh(h / s))`` (and optionally divides by
+    ``max(depth, h_min)`` and adds ``kappa_min``) in exact FP64. Propagates NaN
+    loudly and refuses Python booleans or non-positive scale parameters.
+    """
+    if isinstance(h, bool) or isinstance(depth, bool):
+        raise ValueError("bounded_exp_tanh_floor does not accept boolean inputs.")
+    if isinstance(r_ref, bool) or float(r_ref) <= 0.0 or not np.isfinite(float(r_ref)):
+        raise ValueError(f"r_ref must be finite and strictly positive, got {r_ref!r}")
+    if isinstance(s, bool) or float(s) <= 0.0 or not np.isfinite(float(s)):
+        raise ValueError(f"s must be finite and strictly positive, got {s!r}")
+    if isinstance(kappa_min, bool) or float(kappa_min) < 0.0 or not np.isfinite(float(kappa_min)):
+        raise ValueError(f"kappa_min must be finite and >= 0, got {kappa_min!r}")
+    if isinstance(h_min, bool) or float(h_min) <= 0.0 or not np.isfinite(float(h_min)):
+        raise ValueError(f"h_min must be finite and strictly positive, got {h_min!r}")
+
+    h64 = jnp.asarray(h, dtype=jnp.float64)
+    r_val = jnp.asarray(r_ref, dtype=jnp.float64) * jnp.exp(
+        jnp.asarray(s, dtype=jnp.float64) * jnp.tanh(h64 / jnp.asarray(s, dtype=jnp.float64))
+    )
+    if depth is not None:
+        d64 = jnp.asarray(depth, dtype=jnp.float64)
+        eff_depth = jnp.maximum(d64, jnp.asarray(h_min, dtype=jnp.float64))
+        out = r_val / eff_depth + jnp.asarray(kappa_min, dtype=jnp.float64)
+        return jnp.where(jnp.isnan(h64) | jnp.isnan(d64), jnp.nan, out)
+    out = r_val + jnp.asarray(kappa_min, dtype=jnp.float64)
+    return jnp.where(jnp.isnan(h64), jnp.nan, out)
+
+
+__all__ = [
+    "bounded_exp_tanh_floor",
+    "clip",
+    "piecewise_linear",
+    "relu",
+    "relu_quadratic",
+    "relu_square",
+    "relu_swish",
+]

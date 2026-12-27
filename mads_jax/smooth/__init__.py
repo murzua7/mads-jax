@@ -25,6 +25,7 @@ from mads_jax.smooth.choice import choice_gumbel, choice_logit, choice_segment, 
 from mads_jax.smooth.cuts import cut, guard, keep
 from mads_jax.smooth.econ import ration
 from mads_jax.smooth.floors import (
+    bounded_exp_tanh_floor,
     clip,
     piecewise_linear,
     relu,
@@ -59,6 +60,7 @@ __all__ = [
     "abs_logcosh",
     "abs_smooth",
     "bias_at_kink",
+    "bounded_exp_tanh_floor",
     "choice_gumbel",
     "choice_logit",
     "choice_segment",
