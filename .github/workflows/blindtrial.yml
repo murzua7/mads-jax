@@ -1,0 +1,35 @@
+name: BlindTrial Scientific Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blindtrial-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blindtrial-audit:
+    runs-on: ubuntu-latest
+    env:
+      JAX_PLATFORMS: cpu
+      JAX_ENABLE_X64: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run BlindTrial isolated audit on small stock-flow consistent economy
+        uses: murzua7/blindtrial@v1
+        with:
+          mode: fast
+          extra-pip-packages: "."
+
+      - name: Run BlindTrial zero-token JAX autodiff probes on smooth stand-in
+        run: |
+          PYTHONPATH=. blindtrial audit-module . examples.small_sfc_economy.blindtrial_run:smooth_relu_probe \
+            --framework jax \
+            --out blindtrial-autodiff-certificate.json

@@ -1,0 +1,29 @@
+[project]
+name = "mads-jax-small-sfc-economy"
+domain = "agent_based_model"
+primary_metric = "household_deposit_share"
+methods_summary = "Simulate the mads-jax small stock-flow consistent economy in float64 for 12 steps from cohort mean household deposits, verifying double-entry balance-sheet conservation and bounded household deposit share."
+
+[target]
+script = "examples/small_sfc_economy/blindtrial_run.py"
+data = "examples/small_sfc_economy/blindtrial_data.csv"
+
+[target.env]
+JAX_PLATFORMS = "cpu"
+JAX_ENABLE_X64 = "1"
+PYTHONPATH = "."
+
+[invariants]
+is_time_series = false
+is_row_order_invariant = true
+metric_bounds = [
+  { metric = "household_deposit_share", min = 0.0, max = 1.0 },
+  { metric = "mean_price", min = 0.1, max = 10.0 },
+  { metric = "max_deposit_residual", min = 0.0, max = 1e-9 },
+  { metric = "max_debt_residual", min = 0.0, max = 1e-9 },
+]
+disambiguated_rules = [
+  "Total household plus firm bank deposits must equal total bank deposit liabilities within 1e-9.",
+  "Total firm debt must equal total lending edge principal within 1e-9.",
+  "Cohort row order in the input CSV does not alter aggregate initial household deposits.",
+]
